@@ -1,0 +1,609 @@
+/* Demo v1 de la tablet. Todo vive en memoria: al recargar vuelve al principio. */
+(function () {
+  'use strict';
+
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var POR_K = {};
+  PRODUCTOS.forEach(function (p) { POR_K[p.k] = p; });
+
+  var IC = {
+    x: '<svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    menos: '<svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    mas: '<svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    check: '<svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    mic: '<svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>'
+  };
+
+  var RM = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function quieto() { return RM.matches || document.documentElement.classList.contains('quieto'); }
+  function euros(x) { return x.toFixed(2).replace('.', ',') + ' €'; }
+  function cant(q) { return (Math.round(q * 10) / 10).toString().replace('.', ','); }
+  function minimo(p) { return Math.min.apply(null, p); }
+  function masBarata(p) { return p.indexOf(minimo(p)); }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function burbuja(k, cls) { return '<span class="ac-bubble ' + (cls || '') + '"><img src="img/' + k + '.svg" alt="" draggable="false"></span>'; }
+  function burbujaLibre(txt, cls) { return '<span class="ac-bubble libre ' + (cls || '') + '">' + esc(txt.charAt(0).toUpperCase()) + '</span>'; }
+
+  /* ---------- Estado (solo memoria) ---------- */
+  var estado;
+  function estadoInicial() {
+    return {
+      lista: [
+        { id: 1, k: 'tomate', q: 2, s: masBarata(POR_K.tomate.p), hecho: false },
+        { id: 2, k: 'leche', q: 6, s: masBarata(POR_K.leche.p), hecho: false },
+        { id: 3, libre: 'Pilas para el mando', q: 1, hecho: false }
+      ],
+      sig: 4,
+      tipo: 'todo',
+      pagina: 'comprar'
+    };
+  }
+  estado = estadoInicial();
+
+  function enLista(k) { return estado.lista.filter(function (i) { return i.k === k; })[0]; }
+  function pendientes() { return estado.lista.filter(function (i) { return !i.hecho; }); }
+
+  function apuntar(k, q, s) {
+    var ya = enLista(k);
+    if (ya) { ya.q += q; ya.s = s; ya.hecho = false; return { item: ya, nuevo: false, q: q }; }
+    var it = { id: estado.sig++, k: k, q: q, s: s, hecho: false };
+    estado.lista.push(it);
+    return { item: it, nuevo: true, q: q };
+  }
+  function apuntarLibre(txt) {
+    var it = { id: estado.sig++, libre: txt, q: 1, hecho: false };
+    estado.lista.push(it);
+    return { item: it, nuevo: true, q: 1 };
+  }
+  function deshacer(cambios) {
+    cambios.forEach(function (c) {
+      if (c.nuevo) estado.lista = estado.lista.filter(function (i) { return i !== c.item; });
+      else c.item.q = Math.max(0, c.item.q - c.q);
+    });
+    estado.lista = estado.lista.filter(function (i) { return i.libre || i.q > 0; });
+    refrescar();
+  }
+
+  function refrescar() {
+    var n = pendientes().length;
+    var b = $('#badge');
+    b.textContent = n;
+    b.hidden = n === 0;
+    b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump');
+    pintarTipos();
+    if (estado.pagina === 'comprar') pintarRejilla(false);
+    if (estado.pagina === 'lista') pintarLista();
+  }
+
+  /* ---------- Fecha ---------- */
+  function pintarFecha() {
+    var f = new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#fecha').textContent = f.charAt(0).toUpperCase() + f.slice(1);
+  }
+
+  /* ---------- Navegación ---------- */
+  function irA(p) {
+    if (estado.pagina === 'escanear' && p !== 'escanear') pararCamara();
+    estado.pagina = p;
+    $$('#tabs .ac-topnav__tab').forEach(function (t) {
+      if (t.dataset.p === p) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+    });
+    $$('.page').forEach(function (pg) { pg.hidden = pg.id !== 'p-' + p; });
+    var pg = $('#p-' + p);
+    if (!quieto()) { pg.classList.remove('entra'); void pg.offsetWidth; pg.classList.add('entra'); }
+    if (p === 'comprar') pintarRejilla(true);
+    if (p === 'lista') pintarLista();
+    if (p === 'precios') pintarPrecios();
+    if (p === 'escanear') prepararEscaner();
+  }
+  $$('#tabs .ac-topnav__tab').forEach(function (t) { t.addEventListener('click', function () { irA(t.dataset.p); }); });
+
+  /* ---------- Tipos (izquierda) ---------- */
+  function pintarTipos() {
+    var cuenta = {};
+    pendientes().forEach(function (i) { if (i.k) { var c = POR_K[i.k].c; cuenta[c] = (cuenta[c] || 0) + 1; } });
+    $('#tipos').innerHTML = TIPOS.map(function (t) {
+      var n = t.id === 'todo' ? 0 : (cuenta[t.id] || 0);
+      return '<button class="ac-sidenav__item" data-c="' + t.id + '"' + (estado.tipo === t.id ? ' aria-current="true"' : '') + '>' + t.nombre +
+        (n ? '<span class="ac-sidenav__count">' + n + '</span>' : '') + '</button>';
+    }).join('');
+    $$('#tipos .ac-sidenav__item').forEach(function (b) {
+      b.addEventListener('click', function () {
+        estado.tipo = b.dataset.c;
+        $('#buscar').value = '';
+        pintarTipos();
+        pintarRejilla(true);
+        $('#comprar-scroll').scrollTop = 0;
+      });
+    });
+  }
+
+  /* ---------- Baldosas ---------- */
+  function pintarRejilla(animar) {
+    var q = Voz.sonido($('#buscar').value);
+    var tipo = TIPOS.filter(function (t) { return t.id === estado.tipo; })[0];
+    $('#tipo-titulo').textContent = q ? 'Buscando' : tipo.nombre;
+    var lista = PRODUCTOS.filter(function (p) {
+      if (q) return (' ' + Voz.sonido(p.n + ' ' + p.a.join(' '))).indexOf(' ' + q) !== -1 || Voz.sonido(p.n).indexOf(q) !== -1;
+      return estado.tipo === 'todo' || p.c === estado.tipo;
+    });
+    var g = $('#grid');
+    if (!lista.length) {
+      g.innerHTML = '<div class="vacio-busqueda tablet-body ac-muted">No hay nada con ese nombre. Prueba con el micrófono.</div>';
+      return;
+    }
+    g.innerHTML = lista.map(function (p, i) {
+      var it = enLista(p.k);
+      var marca = it && !it.hecho ? '<span class="ac-food__inlist">' + cant(it.q) + ' ' + p.u + '</span>' : '';
+      return '<button class="ac-food' + (animar && !quieto() ? ' entra' : '') + '" style="--tint:var(--tint-' + p.t + ');--i:' + i + '" data-k="' + p.k + '">' +
+        '<span class="ac-food__name">' + p.n + '</span><span class="ac-food__price">desde ' + euros(minimo(p.p)) + '/' + p.u + '</span>' +
+        burbuja(p.k) + marca + '</button>';
+    }).join('');
+    $$('.ac-food', g).forEach(function (b) { b.addEventListener('click', function () { abrirFicha(POR_K[b.dataset.k], b); }); });
+  }
+  $('#buscar').addEventListener('input', function () { pintarRejilla(false); });
+
+  /* ---------- Ficha que sube desde abajo ---------- */
+  function cerrarCapa(cb) {
+    var c = $('#capa').firstChild;
+    if (!c) { cb && cb(); return; }
+    if (quieto()) { $('#capa').innerHTML = ''; cb && cb(); return; }
+    c.classList.add('sale');
+    setTimeout(function () { $('#capa').innerHTML = ''; cb && cb(); }, 220);
+  }
+
+  function abrirFicha(p) {
+    var it = enLista(p.k);
+    var q = 1, sel = masBarata(p.p);
+    var mejor = sel;
+    var tiendas = TIENDAS.map(function (t, i) {
+      return '<button class="ac-store-card" role="radio" aria-checked="' + (i === sel) + '" data-i="' + i + '">' +
+        (i === mejor ? '<span class="ac-chip ac-chip--ok">Más barato</span>' : '') +
+        '<span class="ac-store-card__name"><span class="ac-store">' + t.id + '</span>' + t.nombre + '</span>' +
+        '<span class="ac-store-card__kg">' + euros(p.p[i]) + ' <small>/' + p.u + '</small></span>' +
+        '<span class="ac-store-card__meta">Precio del ' + FECHA_PRECIOS + '</span></button>';
+    }).join('');
+    var estadoCasa = it && !it.hecho
+      ? '<span class="ac-chip ac-chip--ok">Ya en la lista: ' + cant(it.q) + ' ' + p.u + '</span>'
+      : '<span class="ac-chip ac-chip--out">Falta en casa</span>';
+    $('#capa').innerHTML =
+      '<div class="ac-scrim"><div class="ac-modal" role="dialog" aria-modal="true" aria-label="' + p.n + '" style="--tint:var(--tint-' + p.t + ')">' +
+      '<button class="ac-modal__close" aria-label="Cerrar">' + IC.x + '</button>' +
+      '<div class="ac-modal__hero"><h2 class="ac-modal__name">' + p.n + '</h2>' + estadoCasa + burbuja(p.k) + '</div>' +
+      '<div class="ac-stepper" role="group" aria-label="Cantidad"><button class="ac-stepper__btn" data-d="-1" aria-label="Quitar uno">' + IC.menos + '</button>' +
+      '<div class="ac-stepper__val" aria-live="polite"><b>1</b><span>' + p.u + '</span></div>' +
+      '<button class="ac-stepper__btn ac-stepper__btn--plus" data-d="1" aria-label="Añadir uno">' + IC.mas + '</button></div>' +
+      '<div class="ac-stores" role="radiogroup" aria-label="Supermercado">' + tiendas + '</div>' +
+      '<div class="ac-modal__foot"><button class="ac-btn ac-btn--primary ac-btn--xl ac-btn--block" id="anadir">' + IC.mas + '<span>Añadir</span></button>' +
+      '<span class="caption ac-muted" style="text-align:center" id="estimado"></span></div></div></div>';
+
+    var capa = $('#capa .ac-scrim'), m = $('.ac-modal', capa);
+    var val = $('.ac-stepper__val b', m), menos = $('[data-d="-1"]', m), btn = $('#anadir', m), est = $('#estimado', m);
+    function upd(bump) {
+      val.textContent = q;
+      if (bump && !quieto()) { val.classList.remove('is-bump'); void val.offsetWidth; val.classList.add('is-bump'); }
+      menos.disabled = q <= 1;
+      btn.lastChild.textContent = 'Añadir ' + q + ' ' + p.u + ' a la lista';
+      est.textContent = 'Unos ' + euros(p.p[sel] * q) + ' en ' + TIENDAS[sel].nombre + ' · precios de ejemplo';
+    }
+    $$('.ac-stepper__btn', m).forEach(function (b) {
+      b.addEventListener('click', function () { q = Math.max(1, Math.min(20, q + (+b.dataset.d))); upd(true); });
+    });
+    $$('.ac-store-card', m).forEach(function (c) {
+      c.addEventListener('click', function () {
+        $$('.ac-store-card', m).forEach(function (x) { x.setAttribute('aria-checked', 'false'); });
+        c.setAttribute('aria-checked', 'true'); sel = +c.dataset.i; upd(false);
+      });
+    });
+    btn.addEventListener('click', function () {
+      var origen = $('.ac-modal__hero .ac-bubble', m);
+      volar(origen, burbuja(p.k));
+      var cambio = apuntar(p.k, q, sel);
+      cerrarCapa(function () {
+        refrescar();
+        aviso(burbuja(p.k, 'ac-bubble--sm') + '<span>' + p.n + ' (' + q + ' ' + p.u + ') a la lista</span>', [cambio]);
+      });
+    });
+    $('.ac-modal__close', m).addEventListener('click', function () { cerrarCapa(); });
+    capa.addEventListener('click', function (e) { if (e.target === capa) cerrarCapa(); });
+    upd(false);
+  }
+
+  /* El dibujo vuela hasta "Mi lista" */
+  function volar(desde, html) {
+    if (quieto() || !desde || !desde.animate) return;
+    var a = desde.getBoundingClientRect(), b = $('#tab-lista').getBoundingClientRect();
+    var el = document.createElement('div');
+    el.className = 'vuela';
+    el.innerHTML = html;
+    var t = 96;
+    el.style.left = (a.left + a.width / 2 - t / 2) + 'px';
+    el.style.top = (a.top + a.height / 2 - t / 2) + 'px';
+    document.body.appendChild(el);
+    var dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+    var anim = el.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: 'translate(' + dx * 0.55 + 'px,' + (dy * 0.55 - 120) + 'px) scale(0.8)', opacity: 1, offset: 0.55 },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(0.25)', opacity: 0.2 }
+    ], { duration: 650, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+    anim.onfinish = function () {
+      el.remove();
+      var tab = $('#tab-lista');
+      tab.classList.remove('recibe'); void tab.offsetWidth; tab.classList.add('recibe');
+    };
+  }
+
+  /* ---------- Aviso con Deshacer ---------- */
+  var tAviso;
+  function aviso(html, cambios) {
+    var A = $('#avisos');
+    clearTimeout(tAviso);
+    A.innerHTML = '<div class="ac-toast ac-toast--xl" role="status"><span class="ac-toast__msg">' + html + '</span>' +
+      (cambios ? '<button class="ac-btn">Deshacer</button>' : '') + '<span class="ac-toast__timer"></span></div>';
+    var t = A.firstChild;
+    function irse() { t.classList.add('is-leaving'); setTimeout(function () { if (t.parentNode) t.remove(); }, 300); }
+    if (cambios) $('button', t).addEventListener('click', function () { deshacer(cambios); clearTimeout(tAviso); irse(); });
+    tAviso = setTimeout(irse, 6000);
+  }
+
+  /* ---------- Mi lista ---------- */
+  function pintarLista() {
+    var cuerpo = $('#lista-cuerpo');
+    var grupos = TIENDAS.map(function () { return []; });
+    var libres = [];
+    estado.lista.forEach(function (i) { if (i.libre) libres.push(i); else grupos[i.s].push(i); });
+
+    if (!estado.lista.length) {
+      cuerpo.innerHTML = '<div class="ac-empty"><div class="ac-medal">' + IC.check + '</div><h2 class="title" style="margin:0">Todo en casa</h2>' +
+        '<p class="tablet-body ac-muted" style="margin:0">No falta nada. Cuando se acabe algo, tócalo en Comprar o díselo al micrófono.</p></div>';
+    } else {
+      var html = '<div class="page-head"><h1 class="title">Mi lista</h1><span class="tablet-body ac-muted">Toca el círculo cuando ya no haga falta</span></div>';
+      grupos.forEach(function (g, si) {
+        if (!g.length) return;
+        var tot = g.reduce(function (s, i) { return s + POR_K[i.k].p[si] * i.q; }, 0);
+        html += '<h2 class="ac-group-h"><span class="ac-store">' + TIENDAS[si].id + '</span><span>' + TIENDAS[si].nombre + '</span><span>unos ' + euros(tot) + '</span></h2>';
+        html += '<ul class="ac-list lista-grande">' + g.map(function (i) { return filaLista(i, si); }).join('') + '</ul>';
+      });
+      if (libres.length) {
+        html += '<h2 class="ac-group-h"><span class="ac-store ac-store--libre">?</span><span>Apuntado tal cual</span><span>se revisa en el móvil</span></h2>';
+        html += '<ul class="ac-list lista-grande">' + libres.map(function (i) { return filaLista(i, -1); }).join('') + '</ul>';
+      }
+      cuerpo.innerHTML = html;
+    }
+    $$('.ac-li', cuerpo).forEach(function (li) {
+      var it = estado.lista.filter(function (x) { return x.id === +li.dataset.id; })[0];
+      $('.check-btn', li).addEventListener('click', function () {
+        it.hecho = !it.hecho;
+        li.setAttribute('aria-checked', String(it.hecho));
+        refrescarSinLista();
+        pintarResumen();
+      });
+      $$('.ac-stepper__btn', li).forEach(function (b) {
+        b.addEventListener('click', function () {
+          it.q = Math.max(1, Math.min(20, it.q + (+b.dataset.d)));
+          $('.ac-stepper__val b', li).textContent = cant(it.q);
+          $('[data-d="-1"]', li).disabled = it.q <= 1;
+          var pr = $('.ac-li__price', li);
+          if (pr) pr.textContent = euros(POR_K[it.k].p[it.s] * it.q);
+          pintarResumen();
+        });
+      });
+    });
+    pintarResumen();
+  }
+  function refrescarSinLista() {
+    var n = pendientes().length;
+    $('#badge').textContent = n; $('#badge').hidden = n === 0;
+    pintarTipos();
+  }
+  function filaLista(i, si) {
+    if (i.libre) {
+      return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
+        '<button class="check-btn" aria-label="Ya no hace falta"><span class="ac-check-round">' + IC.check + '</span></button>' +
+        burbujaLibre(i.libre, 'ac-bubble--lg') +
+        '<div class="ac-li__main"><span class="ac-li__name">' + esc(i.libre) + '</span><span class="ac-li__meta">Dicho por voz · Javier le pondrá producto</span></div></li>';
+    }
+    var p = POR_K[i.k];
+    return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
+      '<button class="check-btn" aria-label="Ya no hace falta"><span class="ac-check-round">' + IC.check + '</span></button>' +
+      burbuja(p.k, 'ac-bubble--lg') +
+      '<div class="ac-li__main"><span class="ac-li__name">' + p.n + '</span><span class="ac-li__meta">' + euros(p.p[si]) + '/' + p.u + '</span></div>' +
+      '<div class="ac-stepper ac-stepper--sm"><button class="ac-stepper__btn" data-d="-1" aria-label="Quitar uno"' + (i.q <= 1 ? ' disabled' : '') + '>' + IC.menos + '</button>' +
+      '<div class="ac-stepper__val"><b>' + cant(i.q) + '</b><span>' + p.u + '</span></div>' +
+      '<button class="ac-stepper__btn ac-stepper__btn--plus" data-d="1" aria-label="Añadir uno">' + IC.mas + '</button></div>' +
+      '<span class="ac-li__price">' + euros(p.p[si] * i.q) + '</span></li>';
+  }
+  function pintarResumen() {
+    var pend = pendientes();
+    var total = estado.lista.length, hechos = total - pend.length;
+    var gasto = pend.reduce(function (s, i) { return i.k ? s + POR_K[i.k].p[i.s] * i.q : s; }, 0);
+    var r = 70, C = 2 * Math.PI * r, frac = total ? hechos / total : 1;
+    $('#lista-resumen').innerHTML =
+      '<div class="ac-card resumen">' +
+      '<div class="ac-ring"><svg viewBox="0 0 168 168"><circle class="ac-ring__track" cx="84" cy="84" r="' + r + '"/>' +
+      '<circle class="ac-ring__val" cx="84" cy="84" r="' + r + '" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - frac)) + '"/></svg>' +
+      '<div class="ac-ring__label"><span class="ac-ring__num">' + pend.length + '</span><span class="ac-ring__cap">por comprar</span></div></div>' +
+      '<div class="resumen__gasto"><span class="caption ac-muted">Gasto aproximado</span><b class="title">' + euros(gasto) + '</b></div>' +
+      '<p class="caption ac-muted" style="margin:0;text-align:center">En la app de verdad, esta lista aparece al momento en el móvil para ir al súper.</p>' +
+      '</div>';
+  }
+
+  /* ---------- Precios ---------- */
+  function pintarPrecios() {
+    $('.js-fecha-precios').textContent = FECHA_PRECIOS;
+    $('#precios').innerHTML = PRODUCTOS.map(function (p) {
+      var max = Math.max.apply(null, p.p), mi = masBarata(p.p);
+      return '<div class="ac-card precio-card"><div class="precio-card__head">' + burbuja(p.k) + '<div><b class="body-strong">' + p.n + '</b><div class="caption ac-muted">por ' + p.u + '</div></div></div>' +
+        TIENDAS.map(function (t, i) {
+          return '<div class="ac-price" data-best="' + (i === mi) + '"><span class="ac-store">' + t.id + '</span><span class="ac-price__store">' + t.nombre + '</span>' +
+            '<span class="ac-bar__track"><span class="ac-bar__fill" style="width:' + Math.round(p.p[i] / max * 100) + '%"></span></span>' +
+            '<span class="ac-price__val">' + euros(p.p[i]) + '</span></div>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+
+  /* ---------- Voz ---------- */
+  var rec = null, tCuenta = null;
+  function abrirVoz() {
+    var t = $('#avisos .ac-toast'); if (t) t.remove();
+    $('#capa').innerHTML =
+      '<div class="ac-scrim ac-scrim--center"><div class="voz" role="dialog" aria-modal="true" aria-label="Dime qué falta">' +
+      '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+      '<button class="voz__orb" id="voz-orb" aria-label="Volver a escuchar">' + IC.mic + '</button>' +
+      '<p class="voz__estado title" id="voz-estado">Te escucho…</p>' +
+      '<p class="voz__texto" id="voz-texto">Di lo que falta, por ejemplo: «tomate, leche y lejía»</p>' +
+      '<div class="voz__items" id="voz-items"></div>' +
+      '<div class="voz__ejemplos" id="voz-ejemplos" hidden></div>' +
+      '<div class="voz__pie" id="voz-pie" hidden><button class="ac-btn ac-btn--neutral ac-btn--xl" id="voz-otra">Decir otra vez</button>' +
+      '<button class="ac-btn ac-btn--primary ac-btn--xl cuenta" id="voz-ok">' + IC.check + '<span>Apuntar</span></button></div>' +
+      '</div></div>';
+    var capa = $('#capa .ac-scrim');
+    $('.voz__cerrar', capa).addEventListener('click', cerrarVoz);
+    capa.addEventListener('click', function (e) { if (e.target === capa) cerrarVoz(); });
+    $('#voz-orb').addEventListener('click', empezarEscucha);
+    empezarEscucha();
+  }
+  function cerrarVoz() {
+    clearTimeout(tCuenta);
+    if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
+    cerrarCapa();
+  }
+  function mostrarEjemplos(msg) {
+    $('#voz-orb').classList.remove('escucha');
+    $('#voz-estado').textContent = msg;
+    $('#voz-texto').textContent = 'Para ver cómo funciona, toca una de estas frases:';
+    var E = $('#voz-ejemplos');
+    var frases = ['Tomate, leche y lejía', 'Dos kilos de naranjas y una barra de pan', 'Huevos, aseite y pilas', 'Me falta papel del váter y vananas'];
+    E.innerHTML = frases.map(function (f) { return '<button class="ac-btn ac-btn--tonal">«' + f + '»</button>'; }).join('');
+    E.hidden = false;
+    $$('button', E).forEach(function (b, i) { b.addEventListener('click', function () { E.hidden = true; procesar(frases[i]); }); });
+  }
+  function empezarEscucha() {
+    clearTimeout(tCuenta);
+    $('#voz-items').innerHTML = '';
+    $('#voz-pie').hidden = true;
+    $('#voz-ejemplos').hidden = true;
+    if (!Voz.disponible()) { mostrarEjemplos('Este navegador no puede oír'); return; }
+    $('#voz-estado').textContent = 'Te escucho…';
+    $('#voz-texto').textContent = 'Di lo que falta, por ejemplo: «tomate, leche y lejía»';
+    $('#voz-orb').classList.add('escucha');
+    var algo = false;
+    var tSilencio = setTimeout(function () { if (!algo && rec) { try { rec.abort(); } catch (e) {} } }, 8000);
+    rec = Voz.escuchar({
+      onParcial: function (t) { algo = true; $('#voz-texto').textContent = '«' + t + '»'; },
+      onFin: function (t) {
+        clearTimeout(tSilencio);
+        rec = null;
+        if (!$('#voz-orb')) return;
+        $('#voz-orb').classList.remove('escucha');
+        if (t) procesar(t);
+        else if (!algo && $('#voz-ejemplos').hidden) mostrarEjemplos('No te he oído');
+      },
+      onError: function (err) {
+        clearTimeout(tSilencio);
+        rec = null;
+        if (!$('#voz-orb')) return;
+        var m = err === 'not-allowed' || err === 'service-not-allowed' ? 'Falta el permiso del micrófono'
+          : err === 'network' ? 'Para oír hace falta internet'
+          : err === 'no-speech' ? 'No te he oído' : 'No he podido escuchar';
+        mostrarEjemplos(m);
+      }
+    });
+  }
+  function procesar(frase) {
+    $('#voz-texto').textContent = '«' + frase + '»';
+    var cosas = Voz.entender(frase);
+    if (!cosas.length) { mostrarEjemplos('No he entendido nada'); return; }
+    $('#voz-estado').textContent = 'Voy a apuntar';
+    var I = $('#voz-items');
+    I.innerHTML = cosas.map(function (c, n) {
+      var cont = c.k
+        ? burbuja(c.k, 'ac-bubble--sm') + '<span>' + POR_K[c.k].n + (c.q > 1 ? ' · ' + c.q + ' ' + POR_K[c.k].u : '') + '</span>'
+        : burbujaLibre(c.libre, 'ac-bubble--sm') + '<span>' + esc(c.libre) + '</span>';
+      return '<div class="voz__item' + (c.k ? '' : ' voz__item--libre') + '" style="--i:' + n + '">' + cont +
+        '<button class="voz__quitar" data-n="' + n + '" aria-label="Quitar">' + IC.x + '</button></div>';
+    }).join('');
+    $$('.voz__quitar', I).forEach(function (b) {
+      b.addEventListener('click', function () {
+        cosas[+b.dataset.n] = null;
+        b.parentNode.remove();
+        reiniciarCuenta();
+        if (!cosas.filter(Boolean).length) { clearTimeout(tCuenta); $('#voz-pie').hidden = true; $('#voz-estado').textContent = 'No se apunta nada'; }
+      });
+    });
+    $('#voz-pie').hidden = false;
+    $('#voz-otra').onclick = empezarEscucha;
+    $('#voz-ok').onclick = function () { confirmar(cosas); };
+    reiniciarCuenta();
+    function reiniciarCuenta() {
+      clearTimeout(tCuenta);
+      var ok = $('#voz-ok');
+      ok.classList.remove('corre'); void ok.offsetWidth; ok.classList.add('corre');
+      tCuenta = setTimeout(function () { confirmar(cosas); }, 4000);
+    }
+  }
+  function confirmar(cosas) {
+    clearTimeout(tCuenta);
+    cosas = cosas.filter(Boolean);
+    if (!cosas.length) return;
+    var cambios = cosas.map(function (c) {
+      return c.k ? apuntar(c.k, c.q, masBarata(POR_K[c.k].p)) : apuntarLibre(c.libre);
+    });
+    var primero = cosas[0];
+    var nombres = cosas.map(function (c, i) { var n = c.k ? POR_K[c.k].n : c.libre; return i ? n.charAt(0).toLowerCase() + n.slice(1) : n; });
+    var texto = nombres.length === 1 ? nombres[0] + ' a la lista'
+      : nombres.slice(0, -1).join(', ') + ' y ' + nombres[nombres.length - 1] + ' a la lista';
+    cerrarCapa(function () {
+      refrescar();
+      aviso((primero.k ? burbuja(primero.k, 'ac-bubble--sm') : burbujaLibre(primero.libre, 'ac-bubble--sm')) + '<span>' + esc(texto) + '</span>', cambios);
+    });
+  }
+  $('#mic').addEventListener('click', abrirVoz);
+
+  /* ---------- Escáner ---------- */
+  var stream = null, detector = null, tLeer = null;
+  function prepararEscaner() {
+    var s = $('#scan');
+    s.removeAttribute('data-state');
+    $('#scan-result').innerHTML = '';
+    var nota = [];
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) nota.push('La cámara solo funciona si la página se abre con https.');
+    if (!('BarcodeDetector' in window)) nota.push('Este navegador no lee códigos todavía: en la app final irá un lector incluido.');
+    $('#scan-nota').textContent = nota.join(' ');
+  }
+  function pararCamara() {
+    clearInterval(tLeer);
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    $('#video').srcObject = null;
+    $('#scan-ph').hidden = false;
+  }
+  $('#scan-cam').addEventListener('click', function () {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#scan-nota').textContent = 'No hay acceso a la cámara desde aquí.'; return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (st) {
+      stream = st;
+      var v = $('#video');
+      v.srcObject = st; v.play();
+      $('#scan-ph').hidden = true;
+      $('#scan').removeAttribute('data-state');
+      if ('BarcodeDetector' in window) {
+        try { detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }); } catch (e) { detector = null; }
+      }
+      if (detector) {
+        tLeer = setInterval(function () {
+          if (v.readyState < 2) return;
+          detector.detect(v).then(function (cods) {
+            if (cods && cods.length) { clearInterval(tLeer); leido(cods[0].rawValue); }
+          }).catch(function () {});
+        }, 350);
+      }
+    }).catch(function () {
+      $('#scan-nota').textContent = 'No se ha podido abrir la cámara (falta el permiso o está ocupada).';
+    });
+  });
+  $('#scan-demo').addEventListener('click', function () {
+    $('#scan').removeAttribute('data-state');
+    $('#scan-hint').textContent = 'Leyendo…';
+    setTimeout(function () { leido('8480000107008'); $('#scan-hint').textContent = 'Pon el código dentro del marco'; }, 1200);
+  });
+  function leido(codigo) {
+    var k = CODIGOS[codigo];
+    var s = $('#scan'), R = $('#scan-result');
+    var cambio, html;
+    if (k) {
+      var p = POR_K[k];
+      cambio = apuntar(k, 1, masBarata(p.p));
+      html = burbuja(k, 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">' + p.n + '</b><span class="tablet-body ac-muted">Apuntado en la lista</span></div>';
+    } else {
+      cambio = apuntarLibre('Producto escaneado (' + codigo + ')');
+      html = burbujaLibre('?', 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">Apuntado</b><span class="tablet-body ac-muted">Javier le pondrá nombre desde el móvil</span></div>';
+    }
+    R.innerHTML = html + '<span class="ac-add ac-add--xl" aria-pressed="true"><span class="ac-icon ac-i-add"></span>' + IC.check.replace('ac-icon', 'ac-icon ac-i-done') + '</span>' +
+      '<button class="ac-btn ac-btn--neutral" id="scan-otra">Otro</button>';
+    s.setAttribute('data-state', 'ok');
+    refrescar();
+    aviso('<span>Escaneado y apuntado</span>', [cambio]);
+    $('#scan-otra').addEventListener('click', function () {
+      s.removeAttribute('data-state');
+      if (stream && detector) {
+        tLeer = setInterval(function () {
+          var v = $('#video');
+          if (v.readyState < 2) return;
+          detector.detect(v).then(function (c) { if (c && c.length) { clearInterval(tLeer); leido(c[0].rawValue); } }).catch(function () {});
+        }, 350);
+      }
+    });
+  }
+
+  /* ---------- Reposo ---------- */
+  var tReposo = null, reposoActivo = true;
+  function relojReposo() {
+    var R = $('#reposo');
+    if (R.hidden) return;
+    var d = new Date();
+    $('.reposo__hora', R).textContent = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  }
+  function mostrarReposo() {
+    var R = $('#reposo');
+    var pend = pendientes();
+    R.innerHTML = '<div class="reposo__hora"></div><div class="reposo__fecha">' + $('#fecha').textContent + '</div>' +
+      '<div class="reposo__lista">' + (pend.length
+        ? '<span>En la lista: ' + pend.length + (pend.length === 1 ? ' cosa' : ' cosas') + '</span><div class="reposo__dibujos">' +
+          pend.slice(0, 8).map(function (i) { return i.k ? burbuja(i.k) : burbujaLibre(i.libre); }).join('') + '</div>'
+        : '<span>No falta nada</span>') + '</div>' +
+      '<div class="reposo__pista">Toca para volver</div>';
+    R.hidden = false;
+    document.documentElement.setAttribute('data-reposo', '');
+    relojReposo();
+  }
+  function quitarReposo() {
+    $('#reposo').hidden = true;
+    document.documentElement.removeAttribute('data-reposo');
+    vigilar();
+  }
+  function vigilar() {
+    clearTimeout(tReposo);
+    if (reposoActivo) tReposo = setTimeout(mostrarReposo, 120000);
+  }
+  ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { if ($('#reposo').hidden) vigilar(); }, true); });
+  $('#reposo').addEventListener('click', quitarReposo);
+  setInterval(function () { relojReposo(); pintarFecha(); }, 15000);
+
+  /* ---------- Ajustes ---------- */
+  function interruptor(id, fn) {
+    var b = $(id);
+    b.addEventListener('click', function () {
+      var v = b.getAttribute('aria-checked') !== 'true';
+      b.setAttribute('aria-checked', String(v));
+      fn(v);
+    });
+  }
+  interruptor('#sw-noche', function (v) {
+    if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
+    $('meta[name="theme-color"]').setAttribute('content', v ? '#000000' : '#f3f4f6');
+  });
+  interruptor('#sw-quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
+  interruptor('#sw-reposo', function (v) { reposoActivo = v; vigilar(); });
+  $('#btn-completa').addEventListener('click', function () {
+    var d = document.documentElement;
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (d.requestFullscreen) d.requestFullscreen().then(function () {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});
+    }).catch(function () {});
+  });
+  $('#btn-reposo').addEventListener('click', function (e) { e.stopPropagation(); setTimeout(mostrarReposo, 50); });
+  $('#btn-reiniciar').addEventListener('click', function () {
+    estado = estadoInicial();
+    refrescar();
+    aviso('<span>La demo ha vuelto al principio</span>');
+  });
+  $('#info-voz').textContent = Voz.disponible()
+    ? 'Micrófono: este navegador puede reconocer la voz (en Android necesita internet).'
+    : 'Micrófono: este navegador no reconoce la voz; el botón enseña frases de ejemplo.';
+
+  /* ---------- Arranque ---------- */
+  pintarFecha();
+  refrescar();
+  pintarRejilla(true);
+  vigilar();
+})();

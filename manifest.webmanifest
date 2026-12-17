@@ -1,0 +1,12 @@
+{
+  "name": "Compra",
+  "short_name": "Compra",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#f3f4f6",
+  "theme_color": "#f3f4f6",
+  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
