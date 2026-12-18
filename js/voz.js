@@ -199,5 +199,7 @@ var Voz = (function () {
     return r;
   }
 
-  return { entender: entender, ordenes: ordenes, hablar: hablar, escuchar: escuchar, disponible: disponible, sonido: sonido };
+  function reindexar() { indice = null; }
+
+  return { reindexar: reindexar, entender: entender, ordenes: ordenes, hablar: hablar, escuchar: escuchar, disponible: disponible, sonido: sonido };
 })();

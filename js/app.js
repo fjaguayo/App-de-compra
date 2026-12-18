@@ -6,6 +6,63 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var POR_K = {};
   PRODUCTOS.forEach(function (p) { POR_K[p.k] = p; });
+  /* ---------- Catálogo común ----------
+     Lo que se escanea y no está en el catálogo se añade como baldosa nueva, con la foto y el
+     nombre de Open Food Facts, y se comparte con los móviles (hogares/{id}/productos). */
+  function normalizarProducto(x) {
+    if (!x || !x.k || !x.n) return null;
+    var tipo = TIPOS.filter(function (t) { return t.id === x.c && t.id !== 'todo'; })[0] || TIPOS.filter(function (t) { return t.id === 'despensa'; })[0];
+    var o = {};
+    ['k', 'n', 'c', 't', 'u', 'p', 'foto', 'codigo', 'a', 'propio'].forEach(function (c) { if (x[c] != null) o[c] = x[c]; });
+    o.c = tipo.id; o.t = tipo.tint; o.u = o.u || 'ud'; o.propio = true;
+    o.p = Array.isArray(o.p) && o.p.length === TIENDAS.length ? o.p : TIENDAS.map(function () { return null; });
+    o.a = Array.isArray(o.a) ? o.a : [];
+    if (o.foto && !/^https:\/\//.test(o.foto)) delete o.foto;
+    return o;
+  }
+  function meterEnCatalogo(o) {
+    var ya = POR_K[o.k];
+    if (ya && !ya.propio) return false;
+    if (ya) { Object.keys(o).forEach(function (c) { ya[c] = o[c]; }); return true; }
+    PRODUCTOS.push(o);
+    POR_K[o.k] = o;
+    return true;
+  }
+  function guardarProductosLocal() {
+    try { localStorage.setItem('apunta.productos', JSON.stringify(PRODUCTOS.filter(function (p) { return p.propio; }))); } catch (e) {}
+  }
+  /* Un elemento de la lista que apunta a un producto que aún no ha llegado de la nube */
+  function asegurarProducto(i) {
+    if (i && i.k && !POR_K[i.k]) meterEnCatalogo(normalizarProducto({ k: i.k, n: 'Producto', c: 'despensa' }));
+    return i;
+  }
+  var Catalogo = window.Catalogo = {
+    anadir: function (x) {
+      var o = normalizarProducto(x);
+      if (!o) return null;
+      meterEnCatalogo(o);
+      guardarProductosLocal();
+      Voz.reindexar();
+      if (Nube.guardarProducto) Nube.guardarProducto(o);
+      if (estado.pagina === 'comprar') pintarRejilla(false);
+      return o.k;
+    },
+    mezclar: function (lista) {
+      var cambio = false;
+      (lista || []).forEach(function (x) { var o = normalizarProducto(x); if (o && meterEnCatalogo(o)) cambio = true; });
+      if (!cambio) return;
+      guardarProductosLocal();
+      Voz.reindexar();
+      refrescar();
+    }
+  };
+  /* Productos añadidos en otras sesiones */
+  (function () {
+    try {
+      (JSON.parse(localStorage.getItem('apunta.productos') || '[]') || []).forEach(function (x) { var o = normalizarProducto(x); if (o) meterEnCatalogo(o); });
+      Voz.reindexar();
+    } catch (e) {}
+  })();
 
   var IC = {
     x: '<svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
@@ -17,12 +74,19 @@
 
   var RM = window.matchMedia('(prefers-reduced-motion: reduce)');
   function quieto() { return RM.matches || document.documentElement.classList.contains('quieto'); }
-  function euros(x) { return x.toFixed(2).replace('.', ',') + ' €'; }
+  function euros(x) { return x == null || isNaN(x) ? '—' : x.toFixed(2).replace('.', ',') + ' €'; }
+  function por(x, q) { return x == null ? null : x * q; }
+  function conPrecio(p) { return p.p.some(function (x) { return x != null; }); }
   function cant(q) { return (Math.round(q * 10) / 10).toString().replace('.', ','); }
-  function minimo(p) { return Math.min.apply(null, p); }
-  function masBarata(p) { return p.indexOf(minimo(p)); }
+  function minimo(p) { var v = p.filter(function (x) { return x != null; }); return v.length ? Math.min.apply(null, v) : null; }
+  function masBarata(p) { var m = minimo(p); return m == null ? 0 : p.indexOf(m); }
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function burbuja(k, cls) { return '<span class="ac-bubble ' + (cls || '') + '"><img src="img/' + k + '.svg" alt="" draggable="false"></span>'; }
+  function burbuja(k, cls) {
+    var p = POR_K[k];
+    if (p && p.foto) return '<span class="ac-bubble ac-bubble--foto ' + (cls || '') + '"><img src="' + esc(p.foto) + '" alt="" draggable="false" loading="lazy"></span>';
+    if (p && p.propio) return burbujaLibre(p.n, cls);
+    return '<span class="ac-bubble ' + (cls || '') + '"><img src="img/' + k + '.svg" alt="" draggable="false"></span>';
+  }
   function burbujaLibre(txt, cls) { return '<span class="ac-bubble libre ' + (cls || '') + '">' + esc(txt.charAt(0).toUpperCase()) + '</span>'; }
 
   /* ---------- Estado ---------- */
@@ -54,7 +118,7 @@
     try {
       var d = JSON.parse(localStorage.getItem(CLAVE) || 'null');
       if (!d || !Array.isArray(d.lista)) return;
-      estado.lista = d.lista.filter(function (i) { return i && (i.libre || POR_K[i.k]); });
+      estado.lista = d.lista.filter(function (i) { return i && (i.libre || i.k); }).map(asegurarProducto);
       estado.lista.forEach(function (i, n) { i.id = String(i.id); if (!i.t) i.t = n; });
       if (d.ajustes) Object.keys(ajustes).forEach(function (k) { if (typeof d.ajustes[k] === 'boolean') ajustes[k] = d.ajustes[k]; });
     } catch (e) {}
@@ -194,7 +258,7 @@
     var it = enLista(p.k);
     var marca = it && !it.hecho ? '<span class="ac-food__inlist">' + cant(it.q) + ' ' + p.u + '</span>' : '';
     return '<button class="ac-food' + (animar && !quieto() ? ' entra' : '') + (marca ? ' en-lista' : '') + '" style="--i:' + i + '" data-k="' + p.k + '">' +
-      '<span class="ac-food__name">' + p.n + '</span><span class="ac-food__price">desde ' + euros(minimo(p.p)) + '/' + p.u + '</span>' +
+      '<span class="ac-food__name">' + esc(p.n) + '</span><span class="ac-food__price">' + (conPrecio(p) ? 'desde ' + euros(minimo(p.p)) + '/' + p.u : 'Escaneado') + '</span>' +
       burbuja(p.k) + marca + '<span class="ac-food__mas" aria-hidden="true">' + (marca ? IC.check : IC.mas) + '</span></button>';
   }
   function pintarRejilla(animar) {
@@ -239,7 +303,7 @@
     var mejor = sel;
     var tiendas = TIENDAS.map(function (t, i) {
       return '<button class="ac-store-card" role="radio" aria-checked="' + (i === sel) + '" data-i="' + i + '">' +
-        (i === mejor ? '<span class="ac-chip ac-chip--ok">Más barato</span>' : '') +
+        (i === mejor && conPrecio(p) ? '<span class="ac-chip ac-chip--ok">Más barato</span>' : '') +
         '<span class="ac-store-card__name"><span class="ac-store">' + t.id + '</span>' + t.nombre + '</span>' +
         '<span class="ac-store-card__kg">' + euros(p.p[i]) + ' <small>/' + p.u + '</small></span>' +
         '<span class="ac-store-card__meta">Precio del ' + FECHA_PRECIOS + '</span></button>';
@@ -248,9 +312,9 @@
       ? '<span class="ac-chip ac-chip--ok">Ya en la lista: ' + cant(it.q) + ' ' + p.u + '</span>'
       : '<span class="ac-chip ac-chip--out">Falta en casa</span>';
     $('#capa').innerHTML =
-      '<div class="ac-scrim"><div class="ac-modal" role="dialog" aria-modal="true" aria-label="' + p.n + '" style="--tint:var(--tint-' + p.t + ')">' +
+      '<div class="ac-scrim"><div class="ac-modal" role="dialog" aria-modal="true" aria-label="' + esc(p.n) + '" style="--tint:var(--tint-' + p.t + ')">' +
       '<button class="ac-modal__close" aria-label="Cerrar">' + IC.x + '</button>' +
-      '<div class="ac-modal__hero"><h2 class="ac-modal__name">' + p.n + '</h2>' + estadoCasa + burbuja(p.k) + '</div>' +
+      '<div class="ac-modal__hero"><h2 class="ac-modal__name">' + esc(p.n) + '</h2>' + estadoCasa + burbuja(p.k) + '</div>' +
       '<div class="ac-stepper" role="group" aria-label="Cantidad"><button class="ac-stepper__btn" data-d="-1" aria-label="Quitar uno">' + IC.menos + '</button>' +
       '<div class="ac-stepper__val" aria-live="polite"><b>1</b><span>' + p.u + '</span></div>' +
       '<button class="ac-stepper__btn ac-stepper__btn--plus" data-d="1" aria-label="Añadir uno">' + IC.mas + '</button></div>' +
@@ -265,7 +329,7 @@
       if (bump && !quieto()) { val.classList.remove('is-bump'); void val.offsetWidth; val.classList.add('is-bump'); }
       menos.disabled = q <= 1;
       btn.lastChild.textContent = 'Añadir ' + q + ' ' + p.u + ' a la lista';
-      est.textContent = 'Unos ' + euros(p.p[sel] * q) + ' en ' + TIENDAS[sel].nombre + ' · precios de ejemplo';
+      est.textContent = p.p[sel] == null ? 'Sin precio todavía en ' + TIENDAS[sel].nombre : 'Unos ' + euros(p.p[sel] * q) + ' en ' + TIENDAS[sel].nombre + ' · precios de ejemplo';
     }
     $$('.ac-stepper__btn', m).forEach(function (b) {
       b.addEventListener('click', function () { q = Math.max(1, Math.min(20, q + (+b.dataset.d))); upd(true); });
@@ -282,7 +346,7 @@
       var cambio = apuntar(p.k, q, sel);
       cerrarCapa(function () {
         refrescar();
-        aviso(burbuja(p.k, 'ac-bubble--sm') + '<span>' + p.n + ' (' + q + ' ' + p.u + ') a la lista</span>', [cambio]);
+        aviso(burbuja(p.k, 'ac-bubble--sm') + '<span>' + esc(p.n) + ' (' + q + ' ' + p.u + ') a la lista</span>', [cambio]);
       });
     });
     $('.ac-modal__close', m).addEventListener('click', function () { cerrarCapa(); });
@@ -342,7 +406,7 @@
       var html = '<div class="page-head"><h1 class="title">Mi lista</h1><span class="tablet-body ac-muted">Toca el círculo cuando ya no haga falta</span></div>';
       grupos.forEach(function (g, si) {
         if (!g.length) return;
-        var tot = g.reduce(function (s, i) { return s + POR_K[i.k].p[si] * i.q; }, 0);
+        var tot = g.reduce(function (s, i) { return s + (POR_K[i.k].p[si] || 0) * i.q; }, 0);
         html += '<section class="seccion seccion--tienda"><header class="seccion__cab"><h2><span class="ac-store">' + TIENDAS[si].id + '</span>' + TIENDAS[si].nombre + '</h2><span class="seccion__n">unos ' + euros(tot) + '</span></header>';
         html += '<ul class="ac-list lista-grande">' + g.map(function (i) { return filaLista(i, si); }).join('') + '</ul></section>';
       });
@@ -366,7 +430,7 @@
           $('.ac-stepper__val b', li).textContent = cant(it.q);
           $('[data-d="-1"]', li).disabled = it.q <= 1;
           var pr = $('.ac-li__price', li);
-          if (pr) pr.textContent = euros(POR_K[it.k].p[it.s] * it.q);
+          if (pr) pr.textContent = euros(por(POR_K[it.k].p[it.s], it.q));
           pintarResumen();
           guardar();
         });
@@ -391,16 +455,16 @@
     return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
       '<button class="check-btn" aria-label="Ya no hace falta"><span class="ac-check-round">' + IC.check + '</span></button>' +
       burbuja(p.k, 'ac-bubble--lg') +
-      '<div class="ac-li__main"><span class="ac-li__name">' + p.n + '</span><span class="ac-li__meta">' + euros(p.p[si]) + '/' + p.u + '</span></div>' +
+      '<div class="ac-li__main"><span class="ac-li__name">' + esc(p.n) + '</span><span class="ac-li__meta">' + (p.p[si] == null ? 'sin precio' : euros(p.p[si]) + '/' + p.u) + '</span></div>' +
       '<div class="ac-stepper ac-stepper--sm"><button class="ac-stepper__btn" data-d="-1" aria-label="Quitar uno"' + (i.q <= 1 ? ' disabled' : '') + '>' + IC.menos + '</button>' +
       '<div class="ac-stepper__val"><b>' + cant(i.q) + '</b><span>' + p.u + '</span></div>' +
       '<button class="ac-stepper__btn ac-stepper__btn--plus" data-d="1" aria-label="Añadir uno">' + IC.mas + '</button></div>' +
-      '<span class="ac-li__price">' + euros(p.p[si] * i.q) + '</span></li>';
+      '<span class="ac-li__price">' + euros(por(p.p[si], i.q)) + '</span></li>';
   }
   function pintarResumen() {
     var pend = pendientes();
     var total = estado.lista.length, hechos = total - pend.length;
-    var gasto = pend.reduce(function (s, i) { return i.k ? s + POR_K[i.k].p[i.s] * i.q : s; }, 0);
+    var gasto = pend.reduce(function (s, i) { return i.k ? s + (POR_K[i.k].p[i.s] || 0) * i.q : s; }, 0);
     var r = 70, C = 2 * Math.PI * r, frac = total ? hechos / total : 1;
     $('#lista-resumen').innerHTML =
       '<div class="ac-card resumen">' +
@@ -415,12 +479,12 @@
   /* ---------- Precios ---------- */
   function pintarPrecios() {
     $('.js-fecha-precios').textContent = FECHA_PRECIOS;
-    $('#precios').innerHTML = PRODUCTOS.map(function (p) {
-      var max = Math.max.apply(null, p.p), mi = masBarata(p.p);
-      return '<div class="ac-card precio-card"><div class="precio-card__head">' + burbuja(p.k) + '<div><b class="body-strong">' + p.n + '</b><div class="caption ac-muted">por ' + p.u + '</div></div></div>' +
+    $('#precios').innerHTML = PRODUCTOS.filter(conPrecio).map(function (p) {
+      var max = Math.max.apply(null, p.p.map(function (x) { return x || 0; })), mi = masBarata(p.p);
+      return '<div class="ac-card precio-card"><div class="precio-card__head">' + burbuja(p.k) + '<div><b class="body-strong">' + esc(p.n) + '</b><div class="caption ac-muted">por ' + p.u + '</div></div></div>' +
         TIENDAS.map(function (t, i) {
           return '<div class="ac-price" data-best="' + (i === mi) + '"><span class="ac-store">' + t.id + '</span><span class="ac-price__store">' + t.nombre + '</span>' +
-            '<span class="ac-bar__track"><span class="ac-bar__fill" style="width:' + Math.round(p.p[i] / max * 100) + '%"></span></span>' +
+            '<span class="ac-bar__track"><span class="ac-bar__fill" style="width:' + Math.round((p.p[i] || 0) / max * 100) + '%"></span></span>' +
             '<span class="ac-price__val">' + euros(p.p[i]) + '</span></div>';
         }).join('') + '</div>';
     }).join('');
@@ -772,7 +836,7 @@
         nombre = p.n;
         cambio = apuntar(r.k, 1, masBarata(p.p));
         html = burbuja(r.k, 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">' + esc(p.n) + '</b><span class="tablet-body ac-muted">' +
-          (r.nombre ? esc(r.nombre) + ' · ' : '') + 'Apuntado</span></div>';
+          (r.nuevo ? 'Nuevo en el catálogo · ' : r.nombre ? esc(r.nombre) + ' · ' : '') + 'Apuntado</span></div>';
       } else {
         nombre = r && r.libre ? r.libre : 'Producto escaneado (' + codigo + ')';
         cambio = apuntarLibre(nombre);
@@ -924,6 +988,7 @@
     lista: function () { return estado.lista; },
     alEstado: pintarNube,
     alCodigos: function (m) { Codigos.mezclar(m); },
+    alProductos: function (lista) { Catalogo.mezclar(lista); },
     alUnirse: function () {
       estado.lista = [];
       ultimos = null;
@@ -931,7 +996,7 @@
       aviso('<span>Este aparato ya comparte la lista de casa</span>');
     },
     alCambiar: function (lista) {
-      estado.lista = lista.filter(function (i) { return i.libre || POR_K[i.k]; });
+      estado.lista = lista.filter(function (i) { return i.libre || i.k; }).map(asegurarProducto);
       refrescar();
     }
   });

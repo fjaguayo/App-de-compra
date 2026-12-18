@@ -117,6 +117,7 @@ var Nube = (function () {
       if (estado.fase !== 'ok') fijar('ok');
       if (cb.alCambiar) cb.alCambiar(lista);
       escucharCodigos();
+      escucharProductos();
     }, function (e) {
       if (hogarAnterior !== undefined && e && e.code === 'permission-denied') {
         /* El código del QR no valía (caducado o ya usado): vuelve a la casa de antes */
@@ -138,6 +139,22 @@ var Nube = (function () {
       snap.forEach(function (d) { m[d.id] = d.data(); });
       cb.alCodigos(m);
     }, function () {});
+  }
+  /* Productos añadidos al catálogo al escanear */
+  var quitarProductos = null;
+  function escucharProductos() {
+    if (quitarProductos || !cb.alProductos) return;
+    quitarProductos = FB.onSnapshot(FB.collection(db, 'hogares', hogar, 'productos'), function (snap) {
+      var l = [];
+      snap.forEach(function (d) { var x = d.data(); x.k = d.id; l.push(x); });
+      cb.alProductos(l);
+    }, function () {});
+  }
+  function guardarProducto(prod) {
+    if (!listo || !db || !/^[a-z0-9]{2,40}$/.test(prod.k)) return;
+    var o = {};
+    ['n', 'c', 'u', 'p', 'foto', 'codigo', 'a'].forEach(function (c) { if (prod[c] != null) o[c] = prod[c]; });
+    FB.setDoc(FB.doc(db, 'hogares', hogar, 'productos', prod.k), o).catch(function () {});
   }
   function guardarCodigo(codigo, datos) {
     if (!listo || !db || !/^\d{6,14}$/.test(codigo)) return;
@@ -182,6 +199,7 @@ var Nube = (function () {
     iniciar: iniciar,
     cambio: cambio,
     guardarCodigo: guardarCodigo,
+    guardarProducto: guardarProducto,
     invitar: invitar,
     qrSvg: qrSvg,
     estado: function () { return estado; },
