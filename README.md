@@ -2,7 +2,7 @@
 
 **Apunta** es el nombre de la app. El logo (bolsa con una marca de hecho) está en `icono.svg` y sus variantes en `marca/`.
 
-Web para la tablet de la cocina: se apunta lo que falta tocando, hablando o escaneando. **La lista y los ajustes se guardan en la tablet** (siguen ahí al cerrar Chrome o apagarla). Todavía no se comparten con el móvil; eso llega con Firebase (ver [`firebase/`](firebase/README.md)). Los precios son de ejemplo.
+Web para la tablet de la cocina: se apunta lo que falta tocando, hablando o escaneando. **La lista y los ajustes se guardan en la tablet** (siguen ahí al cerrar Chrome o apagarla). Con Firebase (plan gratis) la tablet y los móviles comparten la lista al momento: en la tablet, Ajustes › «Conectar un móvil» enseña un QR que se escanea con el móvil. En el móvil la app se ve como un bloc de notas: escribir abajo, tocar el círculo para tachar. Detalles en [`firebase/`](firebase/README.md). Los precios son de ejemplo.
 
 Estilo: azul y blanco, letra Montserrat.
 
@@ -55,5 +55,7 @@ y abrir `http://localhost:8000`. Para la voz y la cámara en la tablet tiene que
 - `js/guia.js`: la guía de comandos.
 - `js/app.js`: la lógica de la app y el guardado en la tablet.
 - `comandos.html`: hoja de comandos para imprimir.
+- `js/nube.js`: sincronización con Firestore y unión de móviles por QR.
+- `js/vendor/firebase.js`: Firebase 13.5.1 y qrcode-generator 2.0.4 empaquetados con esbuild (sin CDN).
 - `firebase/`: reglas de Firestore y pasos para el proyecto de Firebase.
 - `img/`: dibujos de la plantilla (y la lejía, nueva con la misma receta).

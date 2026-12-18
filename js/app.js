@@ -123,6 +123,7 @@
     pintarTipos();
     if (estado.pagina === 'comprar') pintarRejilla(false);
     if (estado.pagina === 'lista') pintarLista();
+    pintarMovil();
     guardar();
   }
 
@@ -726,7 +727,7 @@
   }
   function vigilar() {
     clearTimeout(tReposo);
-    if (reposoActivo) tReposo = setTimeout(mostrarReposo, 120000);
+    if (reposoActivo && !esMovil()) tReposo = setTimeout(mostrarReposo, 120000);
   }
   ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { if ($('#reposo').hidden) vigilar(); }, true); });
   $('#reposo').addEventListener('click', quitarReposo);
@@ -825,10 +826,79 @@
     }
   });
 
+  /* ---------- Vista de móvil: la lista como bloc de notas ---------- */
+  var MQ_MOVIL = window.matchMedia('(max-width: 700px)');
+  function esMovil() { return window.matchMedia('(max-width: 700px)').matches; }
+  function nombreItem(i) { return i.k ? POR_K[i.k].n : i.libre; }
+  function detalleItem(i) {
+    if (!i.k) return '';
+    var p = POR_K[i.k];
+    var partes = [];
+    if (i.q !== 1 || p.u !== 'ud') partes.push(cant(i.q) + ' ' + p.u);
+    if (i.s != null && TIENDAS[i.s]) partes.push(TIENDAS[i.s].nombre);
+    return partes.join(' · ');
+  }
+  function filaMovil(i) {
+    var d = detalleItem(i);
+    return '<li class="mv-fila" data-id="' + esc(i.id) + '" aria-checked="' + !!i.hecho + '">' +
+      '<button class="mv-check" aria-label="' + (i.hecho ? 'Volver a apuntar' : 'Comprado') + '">' + IC.check + '</button>' +
+      '<span class="mv-nombre">' + esc(nombreItem(i)) + (d ? '<small>' + esc(d) + '</small>' : '') + '</span>' +
+      '<button class="mv-borrar" aria-label="Borrar">' + IC.x + '</button></li>';
+  }
+  function pintarMovil() {
+    if (!esMovil()) return;
+    var pend = pendientes(), hechos = estado.lista.filter(function (i) { return i.hecho; });
+    $('#mv-n').textContent = pend.length ? pend.length + (pend.length === 1 ? ' cosa por comprar' : ' cosas por comprar') : 'No falta nada';
+    $('#mv-lista').innerHTML = pend.map(filaMovil).join('') ||
+      '<li class="mv-vacio">Escribe abajo lo que falte o díselo a la tablet.</li>';
+    $('#mv-hechos').innerHTML = hechos.length
+      ? '<div class="mv-sep"><span>Comprado</span><button class="ac-btn ac-btn--text" id="mv-limpiar">Borrar lo comprado</button></div><ul class="mv-lista">' + hechos.map(filaMovil).join('') + '</ul>'
+      : '';
+    $$('#movil .mv-fila').forEach(function (li) {
+      var it = porId(li.dataset.id);
+      $('.mv-check', li).addEventListener('click', function () {
+        var antes = it.hecho;
+        it.hecho = !it.hecho;
+        refrescar();
+        if (!antes) aviso('<span>' + esc(nombreItem(it)) + ' comprado</span>', [{ tachado: it, antes: antes }]);
+      });
+      $('.mv-borrar', li).addEventListener('click', function () {
+        var c = quitar(it);
+        refrescar();
+        aviso('<span>Borrado: ' + esc(nombreItem(it)) + '</span>', [c]);
+      });
+    });
+    var L = $('#mv-limpiar');
+    if (L) L.addEventListener('click', function () {
+      var cambios = estado.lista.filter(function (i) { return i.hecho; }).map(quitar);
+      refrescar();
+      aviso('<span>Borrado lo comprado</span>', cambios);
+    });
+  }
+  $('#mv-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var inp = $('#mv-input'), txt = inp.value.trim();
+    if (!txt) return;
+    var ord = Voz.ordenes(txt);
+    if (ord.especial === 'deshacer') { if (ultimos) deshacer(ultimos); inp.value = ''; return; }
+    if (ord.especial || !ord.length) ord = [{ accion: 'apuntar', libre: txt.charAt(0).toUpperCase() + txt.slice(1), q: 1 }];
+    var cosas = ord.filter(function (c) { return c.accion === 'apuntar' || buscarEnLista(c); });
+    if (!cosas.length) { aviso('<span>Eso no estaba en la lista</span>'); return; }
+    inp.value = '';
+    confirmar(cosas);
+  });
+  $('#mv-mic').addEventListener('click', function () { abrirVoz(); });
+  function aplicarVista() {
+    document.documentElement.setAttribute('data-vista', esMovil() ? 'movil' : 'tablet');
+    if (esMovil()) { clearTimeout(tReposo); pintarMovil(); }
+    else vigilar();
+  }
+  if (MQ_MOVIL.addEventListener) MQ_MOVIL.addEventListener('change', aplicarVista);
+
   /* ---------- Arranque ---------- */
   pintarFecha();
   document.documentElement.setAttribute('data-pagina', 'comprar');
   refrescar();
   pintarRejilla(true);
-  vigilar();
+  aplicarVista();
 })();

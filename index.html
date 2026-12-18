@@ -113,6 +113,17 @@
 
   <button class="mic-fab" id="mic" aria-label="Dime qué falta"><span class="mic-fab__orb"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span>Dime qué falta</button>
 
+  <!-- Vista de móvil: la lista como bloc de notas -->
+  <section id="movil" class="movil" aria-label="Lista de la compra">
+    <header class="mv-cab"><img src="icono.svg" alt="" width="36" height="36"><div><b>Apunta</b><span id="mv-n"></span></div></header>
+    <ul class="mv-lista" id="mv-lista"></ul>
+    <div id="mv-hechos"></div>
+    <form class="mv-form" id="mv-form" autocomplete="off">
+      <input class="mv-input" id="mv-input" type="text" enterkeyhint="done" placeholder="Apunta algo: leche, 2 kilos de naranjas…" aria-label="Apuntar">
+      <button class="mv-mic" id="mv-mic" type="button" aria-label="Decirlo por voz"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></button>
+    </form>
+  </section>
+
   <div id="capa"></div>
   <div id="avisos"></div>
   <div id="reposo" hidden></div>
