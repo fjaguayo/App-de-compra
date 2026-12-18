@@ -233,6 +233,7 @@ var Voz = (function () {
 
   /* Hablar con la voz del sistema */
   function hablar(texto) {
+    try { if (window.ApuntaNativo && ApuntaNativo.hablar && ApuntaNativo.hablar(texto)) return true; } catch (e) {}
     if (!('speechSynthesis' in window)) return false;
     try {
       speechSynthesis.cancel();
@@ -248,9 +249,31 @@ var Voz = (function () {
 
   /* Reconocedor del navegador, si lo hay */
   var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  function disponible() { return !!Rec; }
+  /* Dentro de la app de la tablet (modo quiosco) la voz la reconoce Android */
+  function nativo() {
+    try { return !!(window.ApuntaNativo && ApuntaNativo.vozDisponible && ApuntaNativo.vozDisponible()); } catch (e) { return false; }
+  }
+  function disponible() { return nativo() || !!Rec; }
+  var escuchas = {}, nEscucha = 0;
+  window.ApuntaNativoVoz = function (id, tipo, texto) {
+    var o = escuchas[id];
+    if (!o) return;
+    if (tipo === 'parcial') { o.onParcial && o.onParcial(texto); return; }
+    delete escuchas[id];
+    if (tipo === 'error') { o.onError && o.onError(texto); o.onFin && o.onFin(''); return; }
+    o.onParcial && o.onParcial(texto);
+    o.onFin && o.onFin((texto || '').trim());
+  };
+  function escucharNativo(opts) {
+    var id = 'v' + (++nEscucha);
+    escuchas[id] = opts;
+    try { ApuntaNativo.escuchar(id); } catch (e) { delete escuchas[id]; opts.onError && opts.onError('no-arranca'); return null; }
+    function cortar() { try { ApuntaNativo.parar(); } catch (e) {} if (escuchas[id]) window.ApuntaNativoVoz(id, 'error', 'aborted'); }
+    return { abort: cortar, stop: cortar };
+  }
 
   function escuchar(opts) {
+    if (nativo()) return escucharNativo(opts);
     if (!Rec) { opts.onError && opts.onError('no-disponible'); return null; }
     var r = new Rec();
     r.lang = 'es-ES';
