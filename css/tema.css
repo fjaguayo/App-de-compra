@@ -109,7 +109,7 @@ h1, h2, .title { letter-spacing: -0.02em; }
 .precio-card .ac-bubble { background: #f2f4f7; }
 .ac-store { border-radius: 6px; }
 
-/* Marca: icono de Apunta junto al saludo */
+/* Marca: icono y nombre de Apunta */
 .ac-topnav__brand { align-items: center; }
 .ac-topnav__brand .marca { width: 40px; height: 40px; flex: none; order: -2; }
 .ac-topnav__brand b, .ac-topnav__tab { white-space: nowrap; }
