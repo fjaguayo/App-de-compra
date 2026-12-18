@@ -1,0 +1,43 @@
+rules_version = '2';
+// Reglas de Firestore para la app de compra (paso 4 del plan de la v2).
+// Cómo ponerlas: consola de Firebase > Firestore Database > Reglas > pegar todo esto > Publicar.
+//
+// Idea: cada casa es un documento hogares/{h}. Solo los aparatos que están en
+// hogares/{h}/miembros pueden leer o escribir lo de esa casa. Para unir un móvil,
+// la tablet crea una invitación con caducidad (el QR) y el móvil se apunta con ese código.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function ruta(h) { return /databases/$(database)/documents/hogares/$(h); }
+    function esMiembro(h) {
+      return request.auth != null && exists(/databases/$(database)/documents/hogares/$(h)/miembros/$(request.auth.uid));
+    }
+
+    match /hogares/{h} {
+      allow create: if request.auth != null && request.resource.data.creador == request.auth.uid;
+      allow read, update: if esMiembro(h);
+
+      match /miembros/{uid} {
+        allow read: if esMiembro(h);
+        allow delete: if esMiembro(h);
+        // Entra el creador de la casa, o quien trae un código de invitación sin caducar
+        allow create: if request.auth != null && request.auth.uid == uid && (
+          get(ruta(h)).data.creador == uid ||
+          (request.resource.data.codigo is string &&
+           exists(/databases/$(database)/documents/hogares/$(h)/invitaciones/$(request.resource.data.codigo)) &&
+           get(/databases/$(database)/documents/hogares/$(h)/invitaciones/$(request.resource.data.codigo)).data.caduca > request.time)
+        );
+      }
+
+      match /invitaciones/{codigo} {
+        allow create, delete: if esMiembro(h);
+        allow read: if false;
+      }
+
+      // lista, productos, codigos, alias, bandeja, historial, ajustes
+      match /{coleccion}/{doc} {
+        allow read, write: if esMiembro(h) && !(coleccion in ['miembros', 'invitaciones']);
+      }
+    }
+  }
+}

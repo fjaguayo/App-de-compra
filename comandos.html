@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apunta · qué le puedo decir</title>
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap">
+<style>
+  @page { size: A4; margin: 14mm; }
+  body { margin: 0; padding: 32px; font-family: Montserrat, system-ui, sans-serif; color: #15191e; background: #fff; }
+  h1 { margin: 0 0 6px; font-size: 34px; color: #0a94e0; }
+  .intro { margin: 0 0 24px; font-size: 20px; line-height: 1.4; }
+  .fila { display: grid; grid-template-columns: 34% 1fr; gap: 16px; padding: 14px 0; border-top: 2px solid #e3e7ec; break-inside: avoid; }
+  .fila b { display: block; font-size: 22px; }
+  .fila span { font-size: 16px; color: #5b6470; }
+  ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  li { font-size: 22px; font-weight: 600; }
+  li::before { content: "«"; color: #0a94e0; }
+  li::after { content: "»"; color: #0a94e0; }
+  .nota { margin-top: 18px; font-size: 16px; color: #5b6470; border-top: 2px solid #e3e7ec; padding-top: 14px; }
+  .imprimir { position: fixed; top: 24px; right: 24px; font: 700 18px Montserrat, sans-serif; padding: 14px 22px; border: 0; border-radius: 10px; background: #0a94e0; color: #fff; cursor: pointer; }
+  @media print { body { padding: 0; } .imprimir { display: none; } }
+</style>
+</head>
+<body>
+<button class="imprimir" id="imprimir">Imprimir</button>
+<h1>Qué le puedo decir a la tablet</h1>
+<p class="intro">Toca el botón azul <b>«Dime qué falta»</b> y habla normal.</p>
+<div id="filas"></div>
+<p class="nota" id="nota"></p>
+<script src="js/guia.js"></script>
+<script>
+  (function () {
+    var F = document.getElementById('filas');
+    GUIA.forEach(function (g) {
+      var fila = document.createElement('div');
+      fila.className = 'fila';
+      var que = document.createElement('div');
+      var b = document.createElement('b'); b.textContent = g.titulo;
+      var s = document.createElement('span'); s.textContent = g.explica;
+      que.appendChild(b); que.appendChild(s);
+      var ul = document.createElement('ul');
+      g.ejemplos.forEach(function (e) { var li = document.createElement('li'); li.textContent = e; ul.appendChild(li); });
+      fila.appendChild(que); fila.appendChild(ul);
+      F.appendChild(fila);
+    });
+    document.getElementById('nota').textContent = GUIA_NOTA;
+    document.getElementById('imprimir').addEventListener('click', function () { window.print(); });
+  })();
+</script>
+</body>
+</html>
