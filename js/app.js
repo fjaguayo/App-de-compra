@@ -13,7 +13,7 @@
     if (!x || !x.k || !x.n) return null;
     var tipo = TIPOS.filter(function (t) { return t.id === x.c && t.id !== 'todo'; })[0] || TIPOS.filter(function (t) { return t.id === 'despensa'; })[0];
     var o = {};
-    ['k', 'n', 'c', 't', 'u', 'p', 'foto', 'codigo', 'a', 'propio'].forEach(function (c) { if (x[c] != null) o[c] = x[c]; });
+    ['k', 'n', 'c', 't', 'u', 'p', 'foto', 'codigo', 'a', 'propio', 'ok'].forEach(function (c) { if (x[c] != null) o[c] = x[c]; });
     o.c = tipo.id; o.t = tipo.tint; o.u = o.u || 'ud'; o.propio = true;
     o.p = Array.isArray(o.p) && o.p.length === TIENDAS.length ? o.p : TIENDAS.map(function () { return null; });
     o.a = Array.isArray(o.a) ? o.a : [];
@@ -449,7 +449,7 @@
       return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
         '<button class="check-btn" aria-label="Ya no hace falta"><span class="ac-check-round">' + IC.check + '</span></button>' +
         burbujaLibre(i.libre, 'ac-bubble--lg') +
-        '<div class="ac-li__main"><span class="ac-li__name">' + esc(i.libre) + '</span><span class="ac-li__meta">Dicho por voz · Javier le pondrá producto</span></div></li>';
+        '<div class="ac-li__main"><span class="ac-li__name">' + esc(i.libre) + '</span><span class="ac-li__meta">Apuntado tal cual</span></div></li>';
     }
     var p = POR_K[i.k];
     return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
@@ -989,6 +989,7 @@
     alEstado: pintarNube,
     alCodigos: function (m) { Codigos.mezclar(m); },
     alProductos: function (lista) { Catalogo.mezclar(lista); },
+    alAlias: function (lista) { Voz.mezclarAlias(lista); },
     alUnirse: function () {
       estado.lista = [];
       ultimos = null;
@@ -1001,12 +1002,150 @@
     }
   });
 
+  /* ---------- Bandeja del móvil: lo que hay que revisar ----------
+     - Lo que se apuntó tal cual porque no se entendió («Legia», «Lo de la tos»...).
+       Al decir qué producto es, la app aprende la palabra para la próxima vez.
+     - Los códigos escaneados que nadie conoce: al decir qué son, se aprende el código.
+     - Las baldosas nuevas que se crearon solas al escanear: nombre y sección. */
+  var RE_CODIGO = /\((\d{6,14})\)$/;
+  function dudas() { return estado.lista.filter(function (i) { return i.libre && !i.ok; }); }
+  function nuevosSinRevisar() { return PRODUCTOS.filter(function (p) { return p.propio && !p.ok && p.codigo; }); }
+  function cuantasRevisar() { return dudas().length + nuevosSinRevisar().length; }
+  function opcionesTipo(sel) {
+    return TIPOS.filter(function (t) { return t.id !== 'todo'; }).map(function (t) {
+      return '<option value="' + t.id + '"' + (t.id === sel ? ' selected' : '') + '>' + esc(t.nombre) + '</option>';
+    }).join('');
+  }
+  function chipProducto(k) {
+    return '<button class="mv-chip" data-k="' + esc(k) + '">' + burbuja(k, 'ac-bubble--sm') + '<span>' + esc(POR_K[k].n) + '</span></button>';
+  }
+  function nuevoK() {
+    var r = new Uint32Array(2);
+    crypto.getRandomValues(r);
+    return 'p' + r[0].toString(36) + r[1].toString(36).slice(0, 3);
+  }
+  /* Convierte lo apuntado tal cual en un producto del catálogo, y aprende */
+  function resolverDuda(item, k) {
+    var p = POR_K[k];
+    if (!p) return;
+    var texto = item.libre, m = RE_CODIGO.exec(texto);
+    if (m) Codigos.aprender(m[1], { k: k });
+    else {
+      var a = Voz.aprender(texto, k);
+      if (a && Nube.guardarDoc) Nube.guardarDoc('alias', a.id, a.datos);
+    }
+    var otro = estado.lista.filter(function (i) { return i !== item && i.k === k && !i.hecho; })[0];
+    if (otro) { otro.q += item.q || 1; quitar(item); }
+    else {
+      delete item.libre;
+      delete item.ok;
+      item.k = k;
+      item.q = item.q || 1;
+      item.s = masBarata(p.p);
+    }
+    ultimos = null;
+    refrescar();
+    aviso('<span>' + (m ? 'Código aprendido: ' : 'Aprendido: «' + esc(texto) + '» es ') + esc(p.n) + '</span>');
+  }
+  function tarjetaDuda(i) {
+    var m = RE_CODIGO.exec(i.libre);
+    var pregunta = m
+      ? 'Se escaneó un código que nadie conoce <small>(' + esc(m[1]) + ')</small>. ¿Qué es?'
+      : 'Se apuntó <b>«' + esc(i.libre) + '»</b>. ¿Qué producto es?';
+    var sug = m ? [] : Voz.parecidos(i.libre, 4);
+    return '<article class="mv-duda" data-id="' + esc(i.id) + '">' +
+      '<p class="mv-duda__q">' + pregunta + '</p>' +
+      (sug.length ? '<div class="mv-chips">' + sug.map(chipProducto).join('') + '</div>' : '') +
+      '<input class="mv-buscar" type="search" placeholder="Buscar en el catálogo…" aria-label="Buscar en el catálogo">' +
+      '<div class="mv-chips mv-res"></div>' +
+      '<div class="mv-nuevo" hidden><input class="mv-nuevo__n" type="text" value="' + esc(m ? '' : i.libre) + '" placeholder="Nombre" aria-label="Nombre del producto">' +
+      '<select class="mv-nuevo__c" aria-label="Sección">' + opcionesTipo('despensa') + '</select>' +
+      '<button class="ac-btn ac-btn--primary mv-nuevo__ok">Crear y apuntar</button></div>' +
+      '<div class="mv-duda__pie"><button class="ac-btn ac-btn--text" data-a="nuevo">Es un producto nuevo</button>' +
+      '<button class="ac-btn ac-btn--text" data-a="dejar">Dejar como está</button></div></article>';
+  }
+  function tarjetaNuevo(p) {
+    return '<article class="mv-duda" data-k="' + esc(p.k) + '">' +
+      '<p class="mv-duda__q">Se escaneó y se añadió al catálogo. ¿Está bien?</p>' +
+      '<div class="mv-prod">' + burbuja(p.k, 'ac-bubble--lg') +
+      '<div class="mv-prod__campos"><input class="mv-prod__n" type="text" value="' + esc(p.n) + '" aria-label="Nombre">' +
+      '<select class="mv-prod__c" aria-label="Sección">' + opcionesTipo(p.c) + '</select></div></div>' +
+      '<div class="mv-duda__pie"><button class="ac-btn ac-btn--primary" data-a="bien">Está bien</button></div></article>';
+  }
+  function pintarRevisar() {
+    var P = $('#mv-p-revisar');
+    var ds = dudas(), ns = nuevosSinRevisar();
+    var n = ds.length + ns.length;
+    var b = $('#mv-nrev');
+    b.textContent = n; b.hidden = !n;
+    if (P.hidden) return;
+    if (P.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') { P.dataset.pendiente = '1'; return; }
+    delete P.dataset.pendiente;
+    P.innerHTML = n
+      ? '<p class="mv-ayuda">Lo que la tablet no entendió o se escaneó nuevo. Al corregirlo, aprende la palabra para la próxima vez.</p>' +
+        ds.map(tarjetaDuda).join('') + ns.map(tarjetaNuevo).join('')
+      : '<p class="mv-vacio mv-vacio--centro">Todo en orden. Aquí saldrá lo que la tablet no entienda y lo nuevo que se escanee.</p>';
+    $$('.mv-duda[data-id]', P).forEach(function (card) {
+      var it = porId(card.dataset.id);
+      if (!it) return;
+      function elegir(e) {
+        var b = e.target.closest('[data-k]');
+        if (b) resolverDuda(it, b.dataset.k);
+      }
+      $$('.mv-chips', card).forEach(function (c) { c.addEventListener('click', elegir); });
+      var inp = $('.mv-buscar', card), res = $('.mv-res', card);
+      inp.addEventListener('input', function () {
+        var q = inp.value.trim();
+        if (!q) { res.innerHTML = ''; return; }
+        var pl = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        var directos = PRODUCTOS.filter(function (p) {
+          return p.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(pl) !== -1;
+        }).map(function (p) { return p.k; });
+        var ks = directos.concat(Voz.parecidos(q, 6).filter(function (k) { return directos.indexOf(k) === -1; })).slice(0, 6);
+        res.innerHTML = ks.map(chipProducto).join('') || '<span class="mv-ayuda">No hay nada parecido. Prueba «Es un producto nuevo».</span>';
+      });
+      inp.addEventListener('blur', function () { setTimeout(function () { if (P.dataset.pendiente && !P.contains(document.activeElement)) pintarRevisar(); }, 300); });
+      $('[data-a="nuevo"]', card).addEventListener('click', function () {
+        var f = $('.mv-nuevo', card);
+        f.hidden = !f.hidden;
+        if (!f.hidden) $('.mv-nuevo__n', f).focus();
+      });
+      $('.mv-nuevo__ok', card).addEventListener('click', function () {
+        var nombre = $('.mv-nuevo__n', card).value.trim();
+        if (!nombre) { $('.mv-nuevo__n', card).focus(); return; }
+        nombre = nombre.charAt(0).toUpperCase() + nombre.slice(1);
+        var m = RE_CODIGO.exec(it.libre);
+        var k = Catalogo.anadir({ k: nuevoK(), n: nombre, c: $('.mv-nuevo__c', card).value, u: 'ud', ok: true, codigo: m ? m[1] : null });
+        if (k) { document.activeElement.blur(); resolverDuda(it, k); }
+      });
+      $('[data-a="dejar"]', card).addEventListener('click', function () {
+        it.ok = true;
+        refrescar();
+      });
+    });
+    $$('.mv-duda[data-k]', P).forEach(function (card) {
+      var p = POR_K[card.dataset.k];
+      $('[data-a="bien"]', card).addEventListener('click', function () {
+        var n = $('.mv-prod__n', card).value.trim() || p.n;
+        var o = {};
+        Object.keys(p).forEach(function (c) { o[c] = p[c]; });
+        o.n = n.charAt(0).toUpperCase() + n.slice(1);
+        o.c = $('.mv-prod__c', card).value;
+        o.ok = true;
+        document.activeElement.blur();
+        Catalogo.anadir(o);
+        refrescar();
+        aviso('<span>' + esc(o.n) + ' guardado en ' + esc(TIPOS.filter(function (t) { return t.id === o.c; })[0].nombre) + '</span>');
+      });
+    });
+  }
+
   /* ---------- Vista de móvil: la lista como bloc de notas ---------- */
   var MQ_MOVIL = window.matchMedia('(max-width: 700px)');
   function esMovil() { return window.matchMedia('(max-width: 700px)').matches; }
   function nombreItem(i) { return i.k ? POR_K[i.k].n : i.libre; }
   function detalleItem(i) {
-    if (!i.k) return '';
+    if (!i.k) return i.ok ? '' : 'Por revisar';
     var p = POR_K[i.k];
     var partes = [];
     if (i.q !== 1 || p.u !== 'ud') partes.push(cant(i.q) + ' ' + p.u);
@@ -1049,6 +1188,7 @@
       refrescar();
       aviso('<span>Borrado lo comprado</span>', cambios);
     });
+    pintarRevisar();
   }
   $('#mv-form').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -1063,6 +1203,16 @@
     confirmar(cosas);
   });
   $('#mv-mic').addEventListener('click', function () { abrirVoz(); });
+  function verPanel(id) {
+    $('#movil').setAttribute('data-mv', id);
+    $$('#mv-tabs button').forEach(function (b) {
+      if (b.dataset.mv === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+    $$('#movil .mv-panel').forEach(function (p) { p.hidden = p.id !== 'mv-p-' + id; });
+    $('#movil').scrollTop = 0;
+    pintarMovil();
+  }
+  $$('#mv-tabs button').forEach(function (b) { b.addEventListener('click', function () { verPanel(b.dataset.mv); }); });
   function aplicarVista() {
     document.documentElement.setAttribute('data-vista', esMovil() ? 'movil' : 'tablet');
     if (esMovil()) { clearTimeout(tReposo); pintarMovil(); }

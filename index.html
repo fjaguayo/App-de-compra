@@ -12,10 +12,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
 <!-- Versión: súbela (?v=…) en cada cambio para que las tablets no se queden con CSS o JS viejos en caché -->
-<link rel="stylesheet" href="css/tokens.css?v=2.2.0">
-<link rel="stylesheet" href="css/bundle.css?v=2.2.0">
-<link rel="stylesheet" href="css/app.css?v=2.2.0">
-<link rel="stylesheet" href="css/tema.css?v=2.2.0">
+<link rel="stylesheet" href="css/tokens.css?v=2.3.0">
+<link rel="stylesheet" href="css/bundle.css?v=2.3.0">
+<link rel="stylesheet" href="css/app.css?v=2.3.0">
+<link rel="stylesheet" href="css/tema.css?v=2.3.0">
 </head>
 <body>
 <div id="app">
@@ -116,10 +116,18 @@
   <button class="mic-fab" id="mic" aria-label="Dime qué falta"><span class="mic-fab__orb"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span>Dime qué falta</button>
 
   <!-- Vista de móvil: la lista como bloc de notas -->
-  <section id="movil" class="movil" aria-label="Lista de la compra">
+  <section id="movil" class="movil" data-mv="lista" aria-label="Lista de la compra">
     <header class="mv-cab"><img src="icono.svg" alt="" width="36" height="36"><div><b>Apunta</b><span id="mv-n"></span></div></header>
-    <ul class="mv-lista" id="mv-lista"></ul>
-    <div id="mv-hechos"></div>
+    <nav class="mv-tabs" id="mv-tabs" aria-label="Apartados">
+      <button data-mv="lista" aria-current="true">Lista</button>
+      <button data-mv="revisar">Revisar <span class="mv-nrev" id="mv-nrev" hidden></span></button>
+    </nav>
+    <div class="mv-panel" id="mv-p-lista">
+      <div id="mv-pronto"></div>
+      <ul class="mv-lista" id="mv-lista"></ul>
+      <div id="mv-hechos"></div>
+    </div>
+    <div class="mv-panel" id="mv-p-revisar" hidden></div>
     <form class="mv-form" id="mv-form" autocomplete="off">
       <input class="mv-input" id="mv-input" type="text" enterkeyhint="done" placeholder="Apunta algo: leche, 2 kilos de naranjas…" aria-label="Apuntar">
       <button class="mv-mic" id="mv-mic" type="button" aria-label="Decirlo por voz"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></button>
@@ -131,12 +139,12 @@
   <div id="reposo" hidden></div>
 </div>
 
-<script src="js/vendor/firebase.js?v=2.2.0"></script>
-<script src="js/datos.js?v=2.2.0"></script>
-<script src="js/voz.js?v=2.2.0"></script>
-<script src="js/guia.js?v=2.2.0"></script>
-<script src="js/nube.js?v=2.2.0"></script>
-<script src="js/codigos.js?v=2.2.0"></script>
-<script src="js/app.js?v=2.2.0"></script>
+<script src="js/vendor/firebase.js?v=2.3.0"></script>
+<script src="js/datos.js?v=2.3.0"></script>
+<script src="js/voz.js?v=2.3.0"></script>
+<script src="js/guia.js?v=2.3.0"></script>
+<script src="js/nube.js?v=2.3.0"></script>
+<script src="js/codigos.js?v=2.3.0"></script>
+<script src="js/app.js?v=2.3.0"></script>
 </body>
 </html>
