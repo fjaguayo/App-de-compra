@@ -30,12 +30,7 @@
   var ajustes = { noche: false, quieto: false, reposo: true };
   function estadoInicial() {
     return {
-      lista: [
-        { id: 1, k: 'tomate', q: 2, s: masBarata(POR_K.tomate.p), hecho: false },
-        { id: 2, k: 'leche', q: 6, s: masBarata(POR_K.leche.p), hecho: false },
-        { id: 3, libre: 'Pilas para el mando', q: 1, hecho: false }
-      ],
-      sig: 4,
+      lista: [],
       tipo: 'todo',
       pagina: 'comprar'
     };
@@ -48,15 +43,19 @@
   var CLAVE = 'compra.v2';
   function guardar() {
     try {
-      localStorage.setItem(CLAVE, JSON.stringify({ v: 2, lista: estado.lista, sig: estado.sig, ajustes: ajustes, fecha: Date.now() }));
+      localStorage.setItem(CLAVE, JSON.stringify({ v: 2, lista: estado.lista, ajustes: ajustes, fecha: Date.now() }));
     } catch (e) {}
+    Nube.cambio(estado.lista);
+  }
+  function nuevoId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   }
   function cargar() {
     try {
       var d = JSON.parse(localStorage.getItem(CLAVE) || 'null');
       if (!d || !Array.isArray(d.lista)) return;
       estado.lista = d.lista.filter(function (i) { return i && (i.libre || POR_K[i.k]); });
-      estado.sig = Math.max(d.sig || 1, estado.lista.reduce(function (m, i) { return Math.max(m, i.id + 1); }, 1));
+      estado.lista.forEach(function (i, n) { i.id = String(i.id); if (!i.t) i.t = n; });
       if (d.ajustes) Object.keys(ajustes).forEach(function (k) { if (typeof d.ajustes[k] === 'boolean') ajustes[k] = d.ajustes[k]; });
     } catch (e) {}
   }
@@ -70,12 +69,12 @@
   function apuntar(k, q, s) {
     var ya = enLista(k);
     if (ya) { ya.q += q; ya.s = s; ya.hecho = false; return { item: ya, nuevo: false, q: q }; }
-    var it = { id: estado.sig++, k: k, q: q, s: s, hecho: false };
+    var it = { id: nuevoId(), k: k, q: q, s: s, hecho: false, t: Date.now() };
     estado.lista.push(it);
     return { item: it, nuevo: true, q: q };
   }
   function apuntarLibre(txt) {
-    var it = { id: estado.sig++, libre: txt, q: 1, hecho: false };
+    var it = { id: nuevoId(), libre: txt, q: 1, hecho: false, t: Date.now() };
     estado.lista.push(it);
     return { item: it, nuevo: true, q: 1 };
   }
@@ -99,17 +98,21 @@
     item.hecho = true;
     return { tachado: item, antes: antes };
   }
+  /* Deshacer va por id: la lista puede haberse recargado desde la nube entre medias */
+  function porId(id) { return estado.lista.filter(function (i) { return i.id === id; })[0]; }
   function deshacer(cambios) {
     cambios.slice().reverse().forEach(function (c) {
-      if (c.quitado) estado.lista.splice(Math.min(c.pos, estado.lista.length), 0, c.quitado);
-      else if (c.tachado) c.tachado.hecho = c.antes;
-      else if (c.nuevo) estado.lista = estado.lista.filter(function (i) { return i !== c.item; });
-      else c.item.q = Math.max(0, c.item.q - c.q);
+      if (c.quitado) { if (!porId(c.quitado.id)) estado.lista.splice(Math.min(c.pos, estado.lista.length), 0, c.quitado); return; }
+      if (c.tachado) { var t = porId(c.tachado.id); if (t) t.hecho = c.antes; return; }
+      if (c.nuevo) { estado.lista = estado.lista.filter(function (i) { return i.id !== c.item.id; }); return; }
+      var it = porId(c.item.id);
+      if (it) it.q = Math.max(0, it.q - c.q);
     });
     if (ultimos === cambios) ultimos = null;
     estado.lista = estado.lista.filter(function (i) { return i.libre || i.q > 0; });
     refrescar();
   }
+
 
   function refrescar() {
     var n = pendientes().length;
@@ -347,7 +350,7 @@
       cuerpo.innerHTML = html;
     }
     $$('.ac-li', cuerpo).forEach(function (li) {
-      var it = estado.lista.filter(function (x) { return x.id === +li.dataset.id; })[0];
+      var it = estado.lista.filter(function (x) { return String(x.id) === li.dataset.id; })[0];
       $('.check-btn', li).addEventListener('click', function () {
         it.hecho = !it.hecho;
         li.setAttribute('aria-checked', String(it.hecho));
@@ -761,11 +764,66 @@
     estado = estadoInicial();
     ultimos = null;
     refrescar();
-    aviso('<span>La lista ha vuelto al principio</span>');
+    aviso('<span>Lista vacía</span>');
   });
   $('#info-voz').textContent = Voz.disponible()
     ? 'Micrófono: este navegador puede reconocer la voz (en Android necesita internet).'
     : 'Micrófono: este navegador no reconoce la voz; el botón enseña frases de ejemplo.';
+
+  /* ---------- Nube: tablet y móvil con la misma lista ---------- */
+  var TEXTO_NUBE = {
+    apagada: 'Sin conectar',
+    conectando: 'Conectando…',
+    uniendo: 'Uniendo este aparato a la casa…',
+    ok: 'Conectada: la lista se comparte con los móviles unidos',
+    error: 'No se ha podido conectar'
+  };
+  function pintarNube(e) {
+    var el = $('#nube-estado');
+    if (!el) return;
+    el.textContent = e.detalle === 'codigo-caducado' ? 'El código del QR ya no vale. Pide otro en la tablet.'
+      : TEXTO_NUBE[e.fase] + (e.fase === 'error' && e.detalle ? ' (' + e.detalle + ')' : '');
+    if (e.detalle === 'codigo-caducado') aviso('<span>Ese código ya no vale. Pide otro en la tablet.</span>');
+    el.setAttribute('data-fase', e.fase);
+    $('#btn-unir').disabled = !(e.fase === 'ok' || (e.fase === 'error' && e.detalle === 'codigo-caducado'));
+  }
+  function abrirUnir() {
+    $('#capa').innerHTML =
+      '<div class="ac-scrim ac-scrim--center"><div class="voz unir" role="dialog" aria-modal="true" aria-label="Conectar un móvil">' +
+      '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+      '<h2 class="title">Conectar un móvil</h2>' +
+      '<p class="voz__texto">Abre la cámara del móvil y apunta a este código.</p>' +
+      '<div class="unir__qr" id="unir-qr"><span class="caption ac-muted">Preparando…</span></div>' +
+      '<p class="caption ac-muted unir__enlace" id="unir-enlace"></p>' +
+      '<p class="caption ac-muted">El código sirve 10 minutos y para un solo móvil.</p>' +
+      '</div></div>';
+    var capa = $('#capa .ac-scrim');
+    $('.voz__cerrar', capa).addEventListener('click', function () { cerrarCapa(); });
+    capa.addEventListener('click', function (e) { if (e.target === capa) cerrarCapa(); });
+    Nube.invitar().then(function (url) {
+      if (!$('#unir-qr')) return;
+      $('#unir-qr').innerHTML = Nube.qrSvg(url);
+      $('#unir-enlace').textContent = url;
+    }).catch(function () {
+      if ($('#unir-qr')) $('#unir-qr').innerHTML = '<span class="caption">No se ha podido crear el código. Mira que haya internet.</span>';
+    });
+  }
+  $('#btn-unir').addEventListener('click', abrirUnir);
+
+  Nube.iniciar({
+    lista: function () { return estado.lista; },
+    alEstado: pintarNube,
+    alUnirse: function () {
+      estado.lista = [];
+      ultimos = null;
+      refrescar();
+      aviso('<span>Este aparato ya comparte la lista de casa</span>');
+    },
+    alCambiar: function (lista) {
+      estado.lista = lista.filter(function (i) { return i.libre || POR_K[i.k]; });
+      refrescar();
+    }
+  });
 
   /* ---------- Arranque ---------- */
   pintarFecha();

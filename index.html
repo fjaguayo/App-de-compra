@@ -92,15 +92,19 @@
           <button class="ac-switch" role="switch" aria-checked="false" id="sw-quieto"><span class="ac-switch__label">Reducir animaciones</span><span class="ac-switch__track"><span class="ac-switch__thumb"></span></span></button>
           <button class="ac-switch" role="switch" aria-checked="true" id="sw-reposo"><span class="ac-switch__label">Reposo a los 2 minutos sin tocar</span><span class="ac-switch__track"><span class="ac-switch__thumb"></span></span></button>
         </div>
+        <div class="ac-card nube">
+          <div class="nube__txt"><b class="body-strong">Móviles</b><span class="caption ac-muted" id="nube-estado" data-fase="apagada">Sin conectar</span></div>
+          <button class="ac-btn ac-btn--primary ac-btn--xl" id="btn-unir" disabled>Conectar un móvil</button>
+        </div>
         <div class="ac-card ajustes__botones">
           <button class="ac-btn ac-btn--tonal ac-btn--xl" id="btn-completa">Pantalla completa</button>
           <button class="ac-btn ac-btn--neutral ac-btn--xl" id="btn-reposo">Ver el reposo</button>
           <button class="ac-btn ac-btn--tonal ac-btn--xl" id="btn-guia">¿Qué puedo decir?</button>
           <a class="ac-btn ac-btn--neutral ac-btn--xl" href="comandos.html" target="_blank" rel="noopener">Hoja para imprimir</a>
-          <button class="ac-btn ac-btn--neutral ac-btn--xl" id="btn-reiniciar">Empezar de cero</button>
+          <button class="ac-btn ac-btn--neutral ac-btn--xl" id="btn-reiniciar">Vaciar la lista</button>
         </div>
         <div class="ac-card">
-          <p class="body" style="margin:0">La lista y los ajustes se guardan en esta tablet: siguen ahí aunque se cierre Chrome o se apague. Todavía no se comparten con el móvil. Los precios son de ejemplo.</p>
+          <p class="body" style="margin:0">La lista se guarda en la tablet y en la nube de casa: siguen ahí aunque se cierre Chrome o se apague, y los móviles conectados ven lo mismo al momento. Los precios son de ejemplo.</p>
           <p class="caption ac-muted" style="margin:8px 0 0" id="info-voz"></p>
         </div>
       </div>
@@ -114,9 +118,11 @@
   <div id="reposo" hidden></div>
 </div>
 
+<script src="js/vendor/firebase.js"></script>
 <script src="js/datos.js"></script>
 <script src="js/voz.js"></script>
 <script src="js/guia.js"></script>
+<script src="js/nube.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
