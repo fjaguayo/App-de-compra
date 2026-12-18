@@ -58,4 +58,5 @@ y abrir `http://localhost:8000`. Para la voz y la cámara en la tablet tiene que
 - `js/nube.js`: sincronización con Firestore y unión de móviles por QR.
 - `js/vendor/firebase.js`: Firebase 13.5.1 y qrcode-generator 2.0.4 empaquetados con esbuild (sin CDN).
 - `firebase/`: reglas de Firestore y pasos para el proyecto de Firebase.
+- `docs/comprobaciones-v2.md`: guía paso a paso para probar la v2, con checklist.
 - `img/`: dibujos de la plantilla (y la lejía, nueva con la misma receta).
