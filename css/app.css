@@ -379,3 +379,31 @@ button { -webkit-tap-highlight-color: transparent; }
 .queda__t { margin: 12px 0 4px; font: 800 40px/48px var(--font-sans); color: var(--ink); }
 .queda__pie { display: flex; gap: 16px; justify-content: center; margin-top: 20px; }
 .queda__pie .ac-btn { min-width: 220px; min-height: 72px; font-size: 22px; }
+
+/* ---------- Móvil: precios del ticket ---------- */
+.mv-ticket { padding: 4px 14px 8px; display: flex; flex-direction: column; gap: 12px; }
+.mv-ticket .mv-ayuda { padding: 10px 4px 0; }
+.mv-ticket__botones { display: flex; flex-direction: column; gap: 10px; }
+.mv-ticket__botones .ac-btn { min-height: 54px; font-size: 17px; justify-content: center; }
+.mv-ticket__botones .is-disabled { opacity: .45; pointer-events: none; }
+.mv-progreso p { margin: 8px 0 0; color: var(--ink-muted); font: 500 14px/20px var(--font-sans); }
+.mv-progreso__barra { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.mv-progreso__barra span { display: block; height: 100%; width: 0; background: var(--brand); transition: width .3s; }
+.mv-precio { flex: none; font: 800 18px/22px var(--font-sans); color: var(--ink); }
+.mv-precio small { font-weight: 600; font-size: 13px; color: var(--ink-muted); }
+.mv-campo { display: flex; flex-direction: column; gap: 6px; font: 600 14px/18px var(--font-sans); color: var(--ink-muted); }
+.mv-campo select { height: 46px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 12px; font: 600 16px var(--font-sans); background: var(--bg); color: var(--ink); }
+.mv-tk__fila { display: flex; gap: 10px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.mv-tk__usar { flex: none; padding-top: 22px; }
+.mv-tk__usar input { width: 24px; height: 24px; accent-color: var(--brand); }
+.mv-tk__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.mv-tk__txt { color: var(--ink-muted); font: 500 12px/16px ui-monospace, monospace; text-transform: uppercase; }
+.mv-tk__prod { align-self: flex-start; }
+.mv-tk__buscar { display: flex; flex-direction: column; gap: 8px; }
+.mv-tk__buscar[hidden] { display: none; }
+.mv-tk__precio { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding-top: 18px; }
+.mv-tk__precio input { width: 76px; height: 42px; border: 1px solid var(--line-strong); border-radius: 8px; text-align: right; padding: 0 8px; font: 700 16px var(--font-sans); background: var(--bg); color: var(--ink); }
+.mv-tk__precio small { color: var(--ink-muted); font: 600 12px var(--font-sans); }
+.mv-ticket__pie { flex-direction: row; justify-content: space-between; padding: 16px 14px 24px; }
+.mv-ticket__pie .ac-btn { min-height: 52px; }
+.mv-tk { list-style: none; margin: 0; padding: 0 14px; }

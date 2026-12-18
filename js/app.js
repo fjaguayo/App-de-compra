@@ -53,15 +53,64 @@
       if (!cambio) return;
       guardarProductosLocal();
       Voz.reindexar();
+      Precios.aplicar();
       refrescar();
     }
   };
+  /* ---------- Precios reales (de los tickets) ----------
+     hogares/{id}/precios/{producto} = { p: [Mercadona, Hipercor, Lidl], f: [fechas] }.
+     Sustituyen a los precios de ejemplo de esa tienda. */
+  var Precios = (function () {
+    var CLAVE = 'apunta.precios';
+    var reales = {};
+    try { reales = JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch (e) { reales = {}; }
+    function aplicar() {
+      Object.keys(reales).forEach(function (k) {
+        var prod = POR_K[k], r = reales[k];
+        if (!prod || !r || !Array.isArray(r.p)) return;
+        r.p.forEach(function (v, i) { if (typeof v === 'number' && v > 0 && i < TIENDAS.length) prod.p[i] = v; });
+      });
+    }
+    function guardarLocal() { try { localStorage.setItem(CLAVE, JSON.stringify(reales)); } catch (e) {} }
+    function poner(k, tienda, valor, fecha) {
+      var r = reales[k] || (reales[k] = { p: TIENDAS.map(function () { return null; }), f: TIENDAS.map(function () { return null; }) });
+      if ((r.f[tienda] || 0) > fecha) return;   /* ya había uno más reciente */
+      r.p[tienda] = Math.round(valor * 100) / 100;
+      r.f[tienda] = fecha;
+      guardarLocal();
+      aplicar();
+      if (Nube.guardarDoc) Nube.guardarDoc('precios', k, { p: r.p, f: r.f }, true);
+    }
+    function mezclar(lista) {
+      (lista || []).forEach(function (x) {
+        if (!x.id || !Array.isArray(x.p)) return;
+        var r = reales[x.id] || (reales[x.id] = { p: TIENDAS.map(function () { return null; }), f: TIENDAS.map(function () { return null; }) });
+        x.p.forEach(function (v, i) {
+          var f = (x.f || [])[i] || 0;
+          if (typeof v === 'number' && f >= (r.f[i] || 0)) { r.p[i] = v; r.f[i] = f; }
+        });
+      });
+      guardarLocal();
+      aplicar();
+    }
+    function recientes(n) {
+      var l = [];
+      Object.keys(reales).forEach(function (k) {
+        if (!POR_K[k]) return;
+        reales[k].p.forEach(function (v, i) { if (typeof v === 'number') l.push({ k: k, s: i, v: v, f: reales[k].f[i] || 0 }); });
+      });
+      return l.sort(function (a, b) { return b.f - a.f; }).slice(0, n || 20);
+    }
+    return { aplicar: aplicar, poner: poner, mezclar: mezclar, recientes: recientes };
+  })();
+
   /* Productos añadidos en otras sesiones */
   (function () {
     try {
       (JSON.parse(localStorage.getItem('apunta.productos') || '[]') || []).forEach(function (x) { var o = normalizarProducto(x); if (o) meterEnCatalogo(o); });
       Voz.reindexar();
     } catch (e) {}
+    Precios.aplicar();
   })();
 
   var IC = {
@@ -1068,6 +1117,12 @@
     alProductos: function (lista) { Catalogo.mezclar(lista); },
     alAlias: function (lista) { Voz.mezclarAlias(lista); },
     alHistorial: function (lista) { Pronto.mezclar(lista); pintarMovil(); },
+    alPrecios: function (lista) {
+      Precios.mezclar(lista);
+      if (estado.pagina === 'precios') pintarPrecios();
+      if (estado.pagina === 'comprar') pintarRejilla(false);
+      pintarPreciosMovil();
+    },
     alUnirse: function () {
       estado.lista = [];
       ultimos = null;
@@ -1255,6 +1310,139 @@
     });
   }
 
+  /* ---------- Móvil: precios con la foto del ticket ---------- */
+  var ticketActual = null;
+  function precioParaProducto(c, k) {
+    var prod = POR_K[k];
+    var cont = Ticket.contenido(c.texto);
+    if (prod.u === 'kg') {
+      if (c.porKg) return c.precio;
+      if (cont && cont.kg) return c.precio / cont.kg;
+    }
+    if (/^l$/i.test(prod.u) && cont && cont.l) return c.precio / cont.l;
+    return c.precio;
+  }
+  function productoDeTicket(texto) {
+    var k = Voz.deTicket(texto);
+    if (k && POR_K[k]) return { k: k, seguro: true };
+    k = Codigos.deCatalogo(texto);
+    if (k) return { k: k, seguro: true };
+    var p = Voz.parecidos(texto, 1);
+    return p.length ? { k: p[0], seguro: false } : { k: null, seguro: false };
+  }
+  function pintarPreciosMovil() {
+    var P = $('#mv-p-precios');
+    if (!P || P.hidden || ticketActual) return;
+    var rec = Precios.recientes(25);
+    P.innerHTML = '<div class="mv-ticket">' +
+      '<p class="mv-ayuda">Haz una foto al ticket, recto y con buena luz. Se lee aquí mismo, en el móvil, y los precios quedan guardados para toda la casa.</p>' +
+      '<div class="mv-ticket__botones"><label class="ac-btn ac-btn--primary">Hacer foto al ticket<input type="file" accept="image/*" capture="environment" hidden></label>' +
+      '<label class="ac-btn ac-btn--tonal">Elegir foto de la galería<input type="file" accept="image/*" hidden></label></div>' +
+      '<div class="mv-progreso" id="mv-progreso" hidden><div class="mv-progreso__barra"><span></span></div><p></p></div></div>' +
+      (rec.length ? '<div class="mv-sep"><span>Últimos precios</span></div><ul class="mv-lista">' + rec.map(function (r) {
+        var prod = POR_K[r.k];
+        return '<li class="mv-fila">' + burbuja(r.k, 'ac-bubble--sm') + '<span class="mv-nombre">' + esc(prod.n) +
+          '<small>' + esc(TIENDAS[r.s].nombre) + (r.f ? ' · ' + new Date(r.f).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : '') + '</small></span>' +
+          '<b class="mv-precio">' + euros(r.v) + (prod.u !== 'ud' ? '<small>/' + esc(prod.u) + '</small>' : '') + '</b></li>';
+      }).join('') + '</ul>' : '<p class="mv-vacio mv-vacio--centro">Aún no hay precios de tickets. Los de la tablet son de ejemplo hasta que leas el primero.</p>');
+    $$('input[type=file]', P).forEach(function (inp) {
+      inp.addEventListener('change', function () { if (inp.files && inp.files[0]) leerTicket(inp.files[0]); });
+    });
+  }
+  function leerTicket(fichero) {
+    var pr = $('#mv-progreso');
+    pr.hidden = false;
+    $$('.mv-ticket__botones label', $('#mv-p-precios')).forEach(function (l) { l.classList.add('is-disabled'); });
+    function progreso(f, txt) {
+      $('span', pr).style.width = Math.round(f * 100) + '%';
+      $('p', pr).textContent = txt;
+    }
+    Ticket.leer(fichero, progreso).then(function (r) {
+      if (!r.cosas.length) throw new Error('nada');
+      ticketActual = r;
+      r.cosas.forEach(function (c) {
+        var m = productoDeTicket(c.texto);
+        c.k = m.k; c.seguro = m.seguro; c.usar = !!(m.k && m.seguro);
+      });
+      pintarRevisionTicket();
+    }).catch(function (e) {
+      progreso(0, '');
+      pr.hidden = true;
+      $$('.mv-ticket__botones label', $('#mv-p-precios')).forEach(function (l) { l.classList.remove('is-disabled'); });
+      aviso('<span>' + (e && e.message === 'nada' ? 'No he encontrado precios en la foto. Prueba con más luz y el ticket recto.' : 'No se ha podido leer el ticket. ¿Hay internet la primera vez?') + '</span>');
+    });
+  }
+  function pintarRevisionTicket() {
+    var r = ticketActual, P = $('#mv-p-precios');
+    var opcionesTienda = TIENDAS.map(function (t, i) { return '<option value="' + i + '"' + (r.tienda === i ? ' selected' : '') + '>' + esc(t.nombre) + '</option>'; }).join('');
+    P.innerHTML = '<div class="mv-ticket">' +
+      '<p class="mv-duda__q">He leído ' + r.cosas.length + (r.cosas.length === 1 ? ' línea' : ' líneas') + '. Revisa y guarda.</p>' +
+      '<label class="mv-campo"><span>Supermercado</span><select id="tk-tienda">' + (r.tienda === null ? '<option value="">Elige…</option>' : '') + opcionesTienda + '</select></label>' +
+      '</div><ul class="mv-tk">' + r.cosas.map(function (c, n) {
+        var prod = c.k ? POR_K[c.k] : null;
+        var v = prod ? precioParaProducto(c, c.k) : c.precio;
+        return '<li class="mv-tk__fila" data-n="' + n + '">' +
+          '<label class="mv-tk__usar"><input type="checkbox"' + (c.usar ? ' checked' : '') + ' aria-label="Usar esta línea"></label>' +
+          '<div class="mv-tk__main"><small class="mv-tk__txt">' + esc(c.texto) + '</small>' +
+          '<button class="mv-chip mv-tk__prod">' + (prod ? burbuja(c.k, 'ac-bubble--sm') + '<span>' + esc(prod.n) + (c.seguro ? '' : ' ?') + '</span>' : '<span>Elegir producto…</span>') + '</button>' +
+          '<div class="mv-tk__buscar" hidden><input class="mv-buscar" type="search" placeholder="Buscar en el catálogo…"><div class="mv-chips mv-res"></div></div></div>' +
+          '<label class="mv-tk__precio"><input type="text" inputmode="decimal" value="' + (v != null ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') : '') + '" aria-label="Precio"><small>' + (prod && prod.u !== 'ud' ? '€/' + esc(prod.u) : '€') + '</small></label></li>';
+      }).join('') + '</ul>' +
+      '<div class="mv-ticket mv-ticket__pie"><button class="ac-btn ac-btn--text" id="tk-cancelar">Descartar</button><button class="ac-btn ac-btn--primary" id="tk-guardar">Guardar precios</button></div>';
+    function contar() {
+      var n = $$('.mv-tk__usar input:checked', P).length;
+      $('#tk-guardar').textContent = n ? 'Guardar ' + n + (n === 1 ? ' precio' : ' precios') : 'Guardar precios';
+      $('#tk-guardar').disabled = !n;
+    }
+    contar();
+    $$('.mv-tk__fila', P).forEach(function (li) {
+      var c = r.cosas[+li.dataset.n];
+      $('.mv-tk__usar input', li).addEventListener('change', function (e) { c.usar = e.target.checked; contar(); });
+      $('.mv-tk__precio input', li).addEventListener('input', function (e) {
+        var v = parseFloat(e.target.value.replace(',', '.'));
+        c.manual = isNaN(v) ? null : v;
+      });
+      $('.mv-tk__prod', li).addEventListener('click', function () {
+        var b = $('.mv-tk__buscar', li);
+        b.hidden = !b.hidden;
+        if (!b.hidden) $('input', b).focus();
+      });
+      var inp = $('.mv-tk__buscar input', li), res = $('.mv-tk__buscar .mv-res', li);
+      inp.addEventListener('input', function () {
+        var q = inp.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (!q) { res.innerHTML = ''; return; }
+        var ks = PRODUCTOS.filter(function (p) { return p.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(q) !== -1; }).map(function (p) { return p.k; });
+        ks = ks.concat(Voz.parecidos(q, 6).filter(function (k) { return ks.indexOf(k) === -1; })).slice(0, 6);
+        res.innerHTML = ks.map(chipProducto).join('');
+      });
+      res.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-k]');
+        if (!b) return;
+        c.k = b.dataset.k; c.seguro = true; c.usar = true; c.elegido = true; c.manual = null;
+        pintarRevisionTicket();
+      });
+    });
+    $('#tk-tienda').addEventListener('change', function (e) { r.tienda = e.target.value === '' ? null : +e.target.value; });
+    $('#tk-cancelar').addEventListener('click', function () { ticketActual = null; pintarPreciosMovil(); });
+    $('#tk-guardar').addEventListener('click', function () {
+      if (r.tienda === null) { $('#tk-tienda').focus(); aviso('<span>Elige de qué supermercado es el ticket</span>'); return; }
+      var fecha = r.fecha || Date.now(), n = 0;
+      r.cosas.forEach(function (c) {
+        if (!c.usar || !c.k || !POR_K[c.k]) return;
+        var v = c.manual != null ? c.manual : precioParaProducto(c, c.k);
+        if (!(v > 0)) return;
+        Precios.poner(c.k, r.tienda, v, fecha);
+        var a = Voz.aprender(c.texto, c.k, true);
+        if (a && Nube.guardarDoc) Nube.guardarDoc('alias', a.id, a.datos);
+        n++;
+      });
+      ticketActual = null;
+      pintarPreciosMovil();
+      refrescar();
+      aviso('<span>' + n + (n === 1 ? ' precio guardado' : ' precios guardados') + ' de ' + esc(TIENDAS[r.tienda].nombre) + '</span>');
+    });
+  }
+
   /* ---------- Vista de móvil: la lista como bloc de notas ---------- */
   var MQ_MOVIL = window.matchMedia('(max-width: 700px)');
   function esMovil() { return window.matchMedia('(max-width: 700px)').matches; }
@@ -1305,6 +1493,7 @@
     });
     pintarPronto();
     pintarRevisar();
+    pintarPreciosMovil();
   }
   function pintarPronto() {
     var ks = ajustes.pronto ? Pronto.candidatos().slice(0, 6) : [];
