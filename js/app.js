@@ -1,4 +1,4 @@
-/* Demo v1 de la tablet. Todo vive en memoria: al recargar vuelve al principio. */
+/* App de la tablet (v2 en marcha). La lista y los ajustes se guardan en esta tablet. */
 (function () {
   'use strict';
 
@@ -25,8 +25,9 @@
   function burbuja(k, cls) { return '<span class="ac-bubble ' + (cls || '') + '"><img src="img/' + k + '.svg" alt="" draggable="false"></span>'; }
   function burbujaLibre(txt, cls) { return '<span class="ac-bubble libre ' + (cls || '') + '">' + esc(txt.charAt(0).toUpperCase()) + '</span>'; }
 
-  /* ---------- Estado (solo memoria) ---------- */
-  var estado;
+  /* ---------- Estado ---------- */
+  var estado, ultimos = null;
+  var ajustes = { noche: false, quieto: false, reposo: true };
   function estadoInicial() {
     return {
       lista: [
@@ -40,6 +41,28 @@
     };
   }
   estado = estadoInicial();
+
+  /* ---------- Guardado en la tablet ----------
+     De momento en la memoria del navegador (localStorage). En el paso 4 del plan
+     se sincroniza con Firestore para que el móvil vea lo mismo. */
+  var CLAVE = 'compra.v2';
+  function guardar() {
+    try {
+      localStorage.setItem(CLAVE, JSON.stringify({ v: 2, lista: estado.lista, sig: estado.sig, ajustes: ajustes, fecha: Date.now() }));
+    } catch (e) {}
+  }
+  function cargar() {
+    try {
+      var d = JSON.parse(localStorage.getItem(CLAVE) || 'null');
+      if (!d || !Array.isArray(d.lista)) return;
+      estado.lista = d.lista.filter(function (i) { return i && (i.libre || POR_K[i.k]); });
+      estado.sig = Math.max(d.sig || 1, estado.lista.reduce(function (m, i) { return Math.max(m, i.id + 1); }, 1));
+      if (d.ajustes) Object.keys(ajustes).forEach(function (k) { if (typeof d.ajustes[k] === 'boolean') ajustes[k] = d.ajustes[k]; });
+    } catch (e) {}
+  }
+  cargar();
+  /* Pide al navegador que no borre estos datos aunque falte espacio */
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 
   function enLista(k) { return estado.lista.filter(function (i) { return i.k === k; })[0]; }
   function pendientes() { return estado.lista.filter(function (i) { return !i.hecho; }); }
@@ -56,11 +79,34 @@
     estado.lista.push(it);
     return { item: it, nuevo: true, q: 1 };
   }
+  /* Quitar de la lista y tachar, para las órdenes de voz */
+  function buscarEnLista(c) {
+    if (c.k) return enLista(c.k);
+    var s = Voz.sonido(c.libre);
+    return estado.lista.filter(function (i) {
+      if (!i.libre) return false;
+      var x = Voz.sonido(i.libre);
+      return x === s || x.indexOf(s) !== -1 || s.indexOf(x) !== -1;
+    })[0];
+  }
+  function quitar(item) {
+    var pos = estado.lista.indexOf(item);
+    estado.lista.splice(pos, 1);
+    return { quitado: item, pos: pos };
+  }
+  function tachar(item) {
+    var antes = item.hecho;
+    item.hecho = true;
+    return { tachado: item, antes: antes };
+  }
   function deshacer(cambios) {
-    cambios.forEach(function (c) {
-      if (c.nuevo) estado.lista = estado.lista.filter(function (i) { return i !== c.item; });
+    cambios.slice().reverse().forEach(function (c) {
+      if (c.quitado) estado.lista.splice(Math.min(c.pos, estado.lista.length), 0, c.quitado);
+      else if (c.tachado) c.tachado.hecho = c.antes;
+      else if (c.nuevo) estado.lista = estado.lista.filter(function (i) { return i !== c.item; });
       else c.item.q = Math.max(0, c.item.q - c.q);
     });
+    if (ultimos === cambios) ultimos = null;
     estado.lista = estado.lista.filter(function (i) { return i.libre || i.q > 0; });
     refrescar();
   }
@@ -74,6 +120,7 @@
     pintarTipos();
     if (estado.pagina === 'comprar') pintarRejilla(false);
     if (estado.pagina === 'lista') pintarLista();
+    guardar();
   }
 
   /* ---------- Fecha ---------- */
@@ -264,6 +311,7 @@
   /* ---------- Aviso con Deshacer ---------- */
   var tAviso;
   function aviso(html, cambios) {
+    if (cambios) ultimos = cambios;
     var A = $('#avisos');
     clearTimeout(tAviso);
     A.innerHTML = '<div class="ac-toast ac-toast--xl" role="status"><span class="ac-toast__msg">' + html + '</span>' +
@@ -314,6 +362,7 @@
           var pr = $('.ac-li__price', li);
           if (pr) pr.textContent = euros(POR_K[it.k].p[it.s] * it.q);
           pintarResumen();
+          guardar();
         });
       });
     });
@@ -323,6 +372,7 @@
     var n = pendientes().length;
     $('#badge').textContent = n; $('#badge').hidden = n === 0;
     pintarTipos();
+    guardar();
   }
   function filaLista(i, si) {
     if (i.libre) {
@@ -372,7 +422,7 @@
 
   /* ---------- Voz ---------- */
   var rec = null, tCuenta = null;
-  function abrirVoz() {
+  function abrirVoz(fraseDePrueba) {
     var t = $('#avisos .ac-toast'); if (t) t.remove();
     $('#capa').innerHTML =
       '<div class="ac-scrim ac-scrim--center"><div class="voz" role="dialog" aria-modal="true" aria-label="Dime qué falta">' +
@@ -380,6 +430,7 @@
       '<button class="voz__orb" id="voz-orb" aria-label="Volver a escuchar">' + IC.mic + '</button>' +
       '<p class="voz__estado title" id="voz-estado">Te escucho…</p>' +
       '<p class="voz__texto" id="voz-texto">Di lo que falta, por ejemplo: «tomate, leche y lejía»</p>' +
+      '<button class="ac-btn ac-btn--text voz__ayuda" id="voz-ayuda">¿Qué puedo decir?</button>' +
       '<div class="voz__items" id="voz-items"></div>' +
       '<div class="voz__ejemplos" id="voz-ejemplos" hidden></div>' +
       '<div class="voz__pie" id="voz-pie" hidden><button class="ac-btn ac-btn--neutral ac-btn--xl" id="voz-otra">Decir otra vez</button>' +
@@ -389,7 +440,13 @@
     $('.voz__cerrar', capa).addEventListener('click', cerrarVoz);
     capa.addEventListener('click', function (e) { if (e.target === capa) cerrarVoz(); });
     $('#voz-orb').addEventListener('click', empezarEscucha);
-    empezarEscucha();
+    $('#voz-ayuda').addEventListener('click', function () {
+      clearTimeout(tCuenta);
+      if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
+      abrirGuia();
+    });
+    if (fraseDePrueba) procesar(fraseDePrueba);
+    else empezarEscucha();
   }
   function cerrarVoz() {
     clearTimeout(tCuenta);
@@ -401,7 +458,7 @@
     $('#voz-estado').textContent = msg;
     $('#voz-texto').textContent = 'Para ver cómo funciona, toca una de estas frases:';
     var E = $('#voz-ejemplos');
-    var frases = ['Tomate, leche y lejía', 'Dos kilos de naranjas y una barra de pan', 'Huevos, aseite y pilas', 'Me falta papel del váter y vananas'];
+    var frases = ['Tomate, leche y lejía', 'Dos kilos de naranjas del Lidl', 'Quita la leche', 'Ya he comprado el pan', '¿Qué falta?'];
     E.innerHTML = frases.map(function (f) { return '<button class="ac-btn ac-btn--tonal">«' + f + '»</button>'; }).join('');
     E.hidden = false;
     $$('button', E).forEach(function (b, i) { b.addEventListener('click', function () { E.hidden = true; procesar(frases[i]); }); });
@@ -438,28 +495,46 @@
       }
     });
   }
+  var ETIQUETA = { apuntar: '', quitar: 'Quitar', tachar: 'Ya hay' };
+  function nombreDe(c) { return c.k ? POR_K[c.k].n : c.libre; }
   function procesar(frase) {
+    clearTimeout(tCuenta);
     $('#voz-texto').textContent = '«' + frase + '»';
-    var cosas = Voz.entender(frase);
-    if (!cosas.length) { mostrarEjemplos('No he entendido nada'); return; }
-    $('#voz-estado').textContent = 'Voy a apuntar';
+    $('#voz-items').innerHTML = '';
+    $('#voz-pie').hidden = true;
+    $('#voz-ejemplos').hidden = true;
+    var ord = Voz.ordenes(frase);
+    if (ord.especial === 'leer') { leerLista(); return; }
+    if (ord.especial === 'deshacer') { deshacerPorVoz(); return; }
+    /* Quitar y tachar solo tienen sentido con lo que ya está en la lista */
+    var cosas = ord.filter(function (c) { return c.accion === 'apuntar' || buscarEnLista(c); });
+    if (!cosas.length) {
+      if (ord.length) $('#voz-estado').textContent = 'Eso no estaba en la lista';
+      else mostrarEjemplos('No he entendido nada');
+      return;
+    }
+    var soloApuntar = cosas.every(function (c) { return c.accion === 'apuntar'; });
+    $('#voz-estado').textContent = soloApuntar ? 'Voy a apuntar' : 'Voy a hacer esto';
     var I = $('#voz-items');
     I.innerHTML = cosas.map(function (c, n) {
-      var cont = c.k
-        ? burbuja(c.k, 'ac-bubble--sm') + '<span>' + POR_K[c.k].n + (c.q > 1 ? ' · ' + c.q + ' ' + POR_K[c.k].u : '') + '</span>'
-        : burbujaLibre(c.libre, 'ac-bubble--sm') + '<span>' + esc(c.libre) + '</span>';
-      return '<div class="voz__item' + (c.k ? '' : ' voz__item--libre') + '" style="--i:' + n + '">' + cont +
-        '<button class="voz__quitar" data-n="' + n + '" aria-label="Quitar">' + IC.x + '</button></div>';
+      var et = ETIQUETA[c.accion] ? '<em class="voz__accion">' + ETIQUETA[c.accion] + '</em>' : '';
+      var extra = c.accion === 'apuntar' && c.k && c.q !== 1 ? ' · ' + cant(c.q) + ' ' + POR_K[c.k].u : '';
+      var tienda = c.accion === 'apuntar' && c.s != null ? ' · ' + TIENDAS[c.s].nombre : '';
+      var cont = (c.k ? burbuja(c.k, 'ac-bubble--sm') : burbujaLibre(c.libre, 'ac-bubble--sm')) +
+        '<span>' + et + '<i class="voz__nombre">' + esc(nombreDe(c)) + '</i>' + extra + tienda + '</span>';
+      return '<div class="voz__item voz__item--' + c.accion + (c.k ? '' : ' voz__item--libre') + '" style="--i:' + n + '">' + cont +
+        '<button class="voz__quitar" data-n="' + n + '" aria-label="No hacer esto">' + IC.x + '</button></div>';
     }).join('');
     $$('.voz__quitar', I).forEach(function (b) {
       b.addEventListener('click', function () {
         cosas[+b.dataset.n] = null;
         b.parentNode.remove();
         reiniciarCuenta();
-        if (!cosas.filter(Boolean).length) { clearTimeout(tCuenta); $('#voz-pie').hidden = true; $('#voz-estado').textContent = 'No se apunta nada'; }
+        if (!cosas.filter(Boolean).length) { clearTimeout(tCuenta); $('#voz-pie').hidden = true; $('#voz-estado').textContent = 'No se hace nada'; }
       });
     });
     $('#voz-pie').hidden = false;
+    $('#voz-ok').lastChild.textContent = soloApuntar ? 'Apuntar' : 'Hecho';
     $('#voz-otra').onclick = empezarEscucha;
     $('#voz-ok').onclick = function () { confirmar(cosas); };
     reiniciarCuenta();
@@ -470,24 +545,81 @@
       tCuenta = setTimeout(function () { confirmar(cosas); }, 4000);
     }
   }
+  function frasePara(lista) {
+    return lista.length === 1 ? lista[0] : lista.slice(0, -1).join(', ') + ' y ' + lista[lista.length - 1];
+  }
   function confirmar(cosas) {
     clearTimeout(tCuenta);
     cosas = cosas.filter(Boolean);
     if (!cosas.length) return;
-    var cambios = cosas.map(function (c) {
-      return c.k ? apuntar(c.k, c.q, masBarata(POR_K[c.k].p)) : apuntarLibre(c.libre);
+    var cambios = [], hechos = { apuntar: [], quitar: [], tachar: [] };
+    cosas.forEach(function (c) {
+      var n = nombreDe(c);
+      if (c.accion === 'apuntar') {
+        cambios.push(c.k ? apuntar(c.k, c.q, c.s != null ? c.s : masBarata(POR_K[c.k].p)) : apuntarLibre(c.libre));
+      } else {
+        var it = buscarEnLista(c);
+        if (!it) return;
+        cambios.push(c.accion === 'quitar' ? quitar(it) : tachar(it));
+      }
+      hechos[c.accion].push(n);
     });
+    if (!cambios.length) return;
+    var partes = [];
+    if (hechos.apuntar.length) partes.push(frasePara(hechos.apuntar) + ' a la lista');
+    if (hechos.quitar.length) partes.push('Quitado: ' + frasePara(hechos.quitar).toLowerCase());
+    if (hechos.tachar.length) partes.push('Tachado: ' + frasePara(hechos.tachar).toLowerCase());
     var primero = cosas[0];
-    var nombres = cosas.map(function (c, i) { var n = c.k ? POR_K[c.k].n : c.libre; return i ? n.charAt(0).toLowerCase() + n.slice(1) : n; });
-    var texto = nombres.length === 1 ? nombres[0] + ' a la lista'
-      : nombres.slice(0, -1).join(', ') + ' y ' + nombres[nombres.length - 1] + ' a la lista';
     cerrarCapa(function () {
       refrescar();
-      aviso((primero.k ? burbuja(primero.k, 'ac-bubble--sm') : burbujaLibre(primero.libre, 'ac-bubble--sm')) + '<span>' + esc(texto) + '</span>', cambios);
+      aviso((primero.k ? burbuja(primero.k, 'ac-bubble--sm') : burbujaLibre(primero.libre, 'ac-bubble--sm')) + '<span>' + esc(partes.join('. ')) + '</span>', cambios);
     });
   }
-  $('#mic').addEventListener('click', abrirVoz);
-  $('#mic-lado').addEventListener('click', abrirVoz);
+  function leerLista() {
+    var pend = pendientes();
+    $('#voz-estado').textContent = pend.length ? 'En la lista hay' : 'No falta nada';
+    $('#voz-items').innerHTML = pend.map(function (i, n) {
+      return '<div class="voz__item' + (i.k ? '' : ' voz__item--libre') + '" style="--i:' + n + '">' +
+        (i.k ? burbuja(i.k, 'ac-bubble--sm') : burbujaLibre(i.libre, 'ac-bubble--sm')) + '<span>' + esc(i.k ? POR_K[i.k].n : i.libre) + '</span></div>';
+    }).join('');
+    var dichos = pend.map(function (i) {
+      if (!i.k) return i.libre;
+      var p = POR_K[i.k];
+      return i.q !== 1 ? cant(i.q) + ' ' + (p.u === 'ud' ? '' : p.u + ' de ') + p.n.toLowerCase() : p.n.toLowerCase();
+    });
+    Voz.hablar(pend.length ? 'En la lista hay ' + frasePara(dichos) + '.' : 'No falta nada.');
+  }
+  function deshacerPorVoz() {
+    if (!ultimos) { $('#voz-estado').textContent = 'No hay nada que deshacer'; return; }
+    deshacer(ultimos);
+    $('#voz-estado').textContent = 'Deshecho';
+    setTimeout(function () { if ($('#voz-orb')) cerrarVoz(); }, 1500);
+  }
+
+  /* ---------- Guía: ¿Qué puedo decir? ---------- */
+  function abrirGuia() {
+    $('#capa').innerHTML =
+      '<div class="ac-scrim ac-scrim--center"><div class="voz guia" role="dialog" aria-modal="true" aria-label="¿Qué puedo decir?">' +
+      '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+      '<h2 class="title guia__titulo">¿Qué puedo decir?</h2>' +
+      '<p class="guia__intro">Toca «Dime qué falta» y habla normal. Toca un ejemplo para probarlo.</p>' +
+      '<div class="guia__filas">' + GUIA.map(function (g, gi) {
+        return '<div class="guia__fila"><div class="guia__que"><b>' + g.titulo + '</b><span>' + g.explica + '</span></div>' +
+          '<div class="guia__ejemplos">' + g.ejemplos.map(function (e, ei) {
+            return '<button class="ac-btn ac-btn--tonal" data-g="' + gi + '" data-e="' + ei + '">«' + esc(e) + '»</button>';
+          }).join('') + '</div></div>';
+      }).join('') + '</div>' +
+      '<p class="caption ac-muted guia__nota">' + GUIA_NOTA + '</p>' +
+      '</div></div>';
+    var capa = $('#capa .ac-scrim');
+    $('.voz__cerrar', capa).addEventListener('click', function () { cerrarCapa(); });
+    capa.addEventListener('click', function (e) { if (e.target === capa) cerrarCapa(); });
+    $$('.guia__ejemplos .ac-btn', capa).forEach(function (b) {
+      b.addEventListener('click', function () { abrirVoz(GUIA[+b.dataset.g].ejemplos[+b.dataset.e]); });
+    });
+  }
+  $('#mic').addEventListener('click', function () { abrirVoz(); });
+  $('#mic-lado').addEventListener('click', function () { abrirVoz(); });
 
   /* ---------- Escáner ---------- */
   var stream = null, detector = null, tLeer = null;
@@ -598,20 +730,25 @@
   setInterval(function () { relojReposo(); pintarFecha(); }, 15000);
 
   /* ---------- Ajustes ---------- */
-  function interruptor(id, fn) {
+  function interruptor(id, clave, fn) {
     var b = $(id);
+    b.setAttribute('aria-checked', String(ajustes[clave]));
+    fn(ajustes[clave]);
     b.addEventListener('click', function () {
       var v = b.getAttribute('aria-checked') !== 'true';
       b.setAttribute('aria-checked', String(v));
+      ajustes[clave] = v;
       fn(v);
+      guardar();
     });
   }
-  interruptor('#sw-noche', function (v) {
+  interruptor('#sw-noche', 'noche', function (v) {
     if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
     $('meta[name="theme-color"]').setAttribute('content', v ? '#0b1a26' : '#0a94e0');
   });
-  interruptor('#sw-quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
-  interruptor('#sw-reposo', function (v) { reposoActivo = v; vigilar(); });
+  interruptor('#sw-quieto', 'quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
+  interruptor('#sw-reposo', 'reposo', function (v) { reposoActivo = v; vigilar(); });
+  $('#btn-guia').addEventListener('click', abrirGuia);
   $('#btn-completa').addEventListener('click', function () {
     var d = document.documentElement;
     if (document.fullscreenElement) { document.exitFullscreen(); return; }
@@ -622,8 +759,9 @@
   $('#btn-reposo').addEventListener('click', function (e) { e.stopPropagation(); setTimeout(mostrarReposo, 50); });
   $('#btn-reiniciar').addEventListener('click', function () {
     estado = estadoInicial();
+    ultimos = null;
     refrescar();
-    aviso('<span>La demo ha vuelto al principio</span>');
+    aviso('<span>La lista ha vuelto al principio</span>');
   });
   $('#info-voz').textContent = Voz.disponible()
     ? 'Micrófono: este navegador puede reconocer la voz (en Android necesita internet).'

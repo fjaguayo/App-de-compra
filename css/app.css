@@ -281,3 +281,23 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (min-width: 1181px) { .layout { grid-template-columns: 292px 1fr; } }
 @media (min-width: 1181px) { .tipo { font-size: 20px; } }
 .layout > * { min-width: 0; }
+
+/* ---------- v2: órdenes de voz y guía ---------- */
+.voz__ayuda { min-height: 48px; font-size: 18px; }
+.voz__accion { font-style: normal; font-weight: 800; margin-right: 6px; }
+.voz__item--quitar { background: var(--out-soft); color: var(--out-ink); }
+.voz__nombre { font-style: normal; }
+.voz__item--quitar .voz__nombre { text-decoration: line-through; text-decoration-thickness: 2px; }
+.voz__item--tachar { background: var(--field); color: var(--ink-muted); }
+.guia { align-items: stretch; text-align: left; width: min(980px, 100%); }
+.guia__titulo { margin: 0; padding-right: 64px; }
+.guia__intro { margin: 0; font: 600 20px/28px var(--font-sans); color: var(--ink-muted); }
+.guia__filas { display: flex; flex-direction: column; gap: 0; }
+.guia__fila { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: var(--space-3); align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.guia__que { display: flex; flex-direction: column; gap: 2px; }
+.guia__que b { font: 800 20px/26px var(--font-sans); }
+.guia__que span { font: 500 16px/22px var(--font-sans); color: var(--ink-muted); }
+.guia__ejemplos { display: flex; flex-wrap: wrap; gap: 8px; }
+.guia__ejemplos .ac-btn { min-height: 52px; font-size: 18px; }
+.guia__nota { margin: 4px 0 0; }
+@media (max-width: 700px) { .guia__fila { grid-template-columns: 1fr; } }

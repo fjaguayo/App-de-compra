@@ -1,17 +1,35 @@
-# App de compra · demo v1 de la tablet
+# App de compra · tablet de la cocina
 
-Demo web para ver la interfaz de la tablet de la cocina: cómo se mueve y cómo se apuntan las cosas. **No guarda nada**: al recargar, la lista vuelve a como estaba al principio. Los precios son de ejemplo.
+Web para la tablet de la cocina: se apunta lo que falta tocando, hablando o escaneando. **La lista y los ajustes se guardan en la tablet** (siguen ahí al cerrar Chrome o apagarla). Todavía no se comparten con el móvil; eso llega con Firebase (ver [`firebase/`](firebase/README.md)). Los precios son de ejemplo.
 
-Sigue la plantilla de diseño elegida (estilo Mosaico, colores Fresco, letra Onest).
+Estilo: azul y blanco, letra Montserrat.
+
+## Comandos de voz
+
+Toca **«Dime qué falta»** y habla normal. Dentro de la app, el botón **«¿Qué puedo decir?»** (en la ventana del micro y en Ajustes) enseña esta misma guía y deja probar cada ejemplo tocándolo. Hay una hoja para imprimir en [`comandos.html`](https://fjaguayo.github.io/App-de-compra/comandos.html).
+
+| Para | Se dice, por ejemplo |
+| --- | --- |
+| Apuntar | «Tomate, leche y lejía», «Falta pan», «Apunta huevos y aceite» |
+| Con cantidad | «Dos kilos de naranjas», «Medio kilo de tomates», «Un par de barras de pan» |
+| En un súper | «Leche del Lidl», «Aceite en Mercadona» |
+| Quitar | «Quita la leche», «El pan no», «Borra el detergente» |
+| Tachar (ya lo hay) | «Ya hay leche», «Ya he comprado el pan» |
+| Oír la lista | «¿Qué falta?», «Léeme la lista» |
+| Deshacer | «Deshaz», «Me he equivocado» |
+
+Antes de hacer nada enseña lo que ha entendido y lo hace solo a los 4 segundos; con la X se quita lo que no era. Lo que no conoce se apunta tal cual. Para oír hace falta internet (es el reconocimiento de voz de Chrome).
+
+La guía sale de [`js/guia.js`](js/guia.js): si se añade una orden en [`js/voz.js`](js/voz.js), se apunta también ahí y aparece sola en la app y en la hoja.
 
 ## Qué se puede probar
 
 - **Comprar**: tipos a la izquierda, baldosas de comida, buscador. Al tocar una comida sube la ficha con -1/+1, precio por kilo en Mercadona, Hipercor y Lidl (el más barato marcado) y «Añadir a la lista». El dibujo vuela hasta «Mi lista» y sale el aviso con «Deshacer» durante 6 s.
-- **Dime qué falta** (micrófono): se dice «tomate, leche y lejía» y salen los productos reconocidos. Se apunta solo a los 4 s salvo que se quite algo. Entiende fallos de escritura o pronunciación (legía, aseite, vananas). Lo que no conoce se apunta tal cual. Si el navegador no puede oír, enseña frases de ejemplo.
+- **Dime qué falta** (micrófono): las órdenes de arriba. Entiende fallos de pronunciación (legía, aseite, vananas). Si el navegador no puede oír, enseña frases de ejemplo.
 - **Mi lista**: agrupada por supermercado, con cantidades, tachar y gasto aproximado.
 - **Escanear**: con la cámara si el navegador lee códigos, o «Probar sin cámara».
 - **Precios**: comparador por producto.
-- **Ajustes**: tema Noche, reducir animaciones, reposo, pantalla completa y «Empezar de cero».
+- **Ajustes**: tema Noche, reducir animaciones, reposo, pantalla completa, «¿Qué puedo decir?», hoja para imprimir y «Empezar de cero».
 - **Reposo**: a los 2 minutos sin tocar sale un reloj con lo que hay en la lista.
 
 ## Abrirla
@@ -30,6 +48,10 @@ y abrir `http://localhost:8000`. Para la voz y la cámara en la tablet tiene que
 - `css/tokens.css` y `css/bundle.css`: copiados de la plantilla de diseño.
 - `css/app.css`: lo propio de la demo.
 - `js/datos.js`: productos, tiendas y precios de ejemplo.
-- `js/voz.js`: reconocimiento de voz y búsqueda «por cómo suena».
-- `js/app.js`: la lógica de la demo.
+- `css/tema.css`: el estilo azul y blanco, que manda sobre el resto.
+- `js/voz.js`: reconocimiento de voz, órdenes (apuntar, quitar, tachar, leer, deshacer) y búsqueda «por cómo suena».
+- `js/guia.js`: la guía de comandos.
+- `js/app.js`: la lógica de la app y el guardado en la tablet.
+- `comandos.html`: hoja de comandos para imprimir.
+- `firebase/`: reglas de Firestore y pasos para el proyecto de Firebase.
 - `img/`: dibujos de la plantilla (y la lejía, nueva con la misma receta).
