@@ -74,6 +74,8 @@
     return { item: it, nuevo: true, q: q };
   }
   function apuntarLibre(txt) {
+    var ya = estado.lista.filter(function (i) { return i.libre && i.libre.toLowerCase() === txt.toLowerCase(); })[0];
+    if (ya) { ya.q += 1; ya.hecho = false; return { item: ya, nuevo: false, q: 1 }; }
     var it = { id: nuevoId(), libre: txt, q: 1, hecho: false, t: Date.now() };
     estado.lista.push(it);
     return { item: it, nuevo: true, q: 1 };
@@ -625,79 +627,186 @@
   $('#mic').addEventListener('click', function () { abrirVoz(); });
   $('#mic-lado').addEventListener('click', function () { abrirVoz(); });
 
-  /* ---------- Escáner ---------- */
-  var stream = null, detector = null, tLeer = null;
+  /* ---------- Escáner ----------
+     Cámara trasera en continuo. Lee EAN/UPC con el lector de Chrome (Android) o, si no lo hay,
+     con el lector incluido (js/vendor/barcode-detector.js + zxing_reader.wasm, sin CDN).
+     Un código cuenta cuando sale igual en dos fotogramas seguidos; el mismo código se ignora 3 s.
+     A los 60 s sin leer nada, la cámara se apaga para no gastar batería.
+     Un lector USB en modo teclado entra por el mismo camino (ver más abajo). */
+  var FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+  var stream = null, detector = null, tLeer = null, tApagar = null, tResultado = null;
+  var candidato = '', ultimoCod = '', ultimoVez = 0, ocupado = false, linterna = false;
+
+  function cargarLectorIncluido() {
+    return new Promise(function (ok, mal) {
+      if (window.BarcodeDetectionAPI) { ok(); return; }
+      var s = document.createElement('script');
+      s.src = 'js/vendor/barcode-detector.js';
+      s.onload = function () { ok(); };
+      s.onerror = mal;
+      document.head.appendChild(s);
+    }).then(function () {
+      var base = new URL('js/vendor/', location.href).href;
+      window.BarcodeDetectionAPI.prepareZXingModule({
+        overrides: { locateFile: function (ruta, prefijo) { return ruta.slice(-5) === '.wasm' ? base + ruta : prefijo + ruta; } }
+      });
+      return new window.BarcodeDetectionAPI.BarcodeDetector({ formats: FORMATOS });
+    });
+  }
+  function crearDetector() {
+    if (detector) return Promise.resolve(detector);
+    var nativo = 'BarcodeDetector' in window && window.BarcodeDetector.getSupportedFormats
+      ? window.BarcodeDetector.getSupportedFormats().catch(function () { return []; })
+      : Promise.resolve([]);
+    return nativo.then(function (sop) {
+      var f = FORMATOS.filter(function (x) { return sop.indexOf(x) !== -1; });
+      if (f.length) return new window.BarcodeDetector({ formats: f });
+      return cargarLectorIncluido();
+    }).then(function (d) { detector = d; return d; });
+  }
+
   function prepararEscaner() {
-    var s = $('#scan');
-    s.removeAttribute('data-state');
-    $('#scan-result').innerHTML = '';
+    $('#scan').removeAttribute('data-state');
+    if (!ocupado) $('#scan-result').innerHTML = '';
     var nota = [];
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) nota.push('La cámara solo funciona si la página se abre con https.');
-    if (!('BarcodeDetector' in window)) nota.push('Este navegador no lee códigos todavía: en la app final irá un lector incluido.');
     $('#scan-nota').textContent = nota.join(' ');
+    /* Precarga el lector mientras se elige */
+    crearDetector().catch(function () {});
   }
   function pararCamara() {
-    clearInterval(tLeer);
+    clearTimeout(tLeer); clearTimeout(tApagar);
     if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
     $('#video').srcObject = null;
     $('#scan-ph').hidden = false;
+    $('#scan-luz').hidden = true;
+    $('#scan-cam').hidden = false;
+    linterna = false;
   }
-  $('#scan-cam').addEventListener('click', function () {
+  function programarApagado() {
+    clearTimeout(tApagar);
+    tApagar = setTimeout(function () {
+      pararCamara();
+      $('#scan-hint').textContent = 'Cámara apagada para ahorrar batería';
+    }, 60000);
+  }
+  function encenderCamara() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#scan-nota').textContent = 'No hay acceso a la cámara desde aquí.'; return; }
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then(function (st) {
+    $('#scan-hint').textContent = 'Abriendo la cámara…';
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    }).then(function (st) {
       stream = st;
       var v = $('#video');
-      v.srcObject = st; v.play();
+      v.srcObject = st;
+      v.play().catch(function () {});
       $('#scan-ph').hidden = true;
-      $('#scan').removeAttribute('data-state');
-      if ('BarcodeDetector' in window) {
-        try { detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }); } catch (e) { detector = null; }
-      }
-      if (detector) {
-        tLeer = setInterval(function () {
-          if (v.readyState < 2) return;
-          detector.detect(v).then(function (cods) {
-            if (cods && cods.length) { clearInterval(tLeer); leido(cods[0].rawValue); }
-          }).catch(function () {});
-        }, 350);
-      }
+      $('#scan-cam').hidden = true;
+      var pista = st.getVideoTracks()[0];
+      try { pista.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {}); } catch (e) {}
+      var caps = pista.getCapabilities ? pista.getCapabilities() : {};
+      $('#scan-luz').hidden = !caps.torch;
+      $('#scan-hint').textContent = 'Acerca el código';
+      programarApagado();
+      return crearDetector().then(bucle);
     }).catch(function () {
+      $('#scan-hint').textContent = 'Acerca el código';
       $('#scan-nota').textContent = 'No se ha podido abrir la cámara (falta el permiso o está ocupada).';
     });
-  });
-  $('#scan-demo').addEventListener('click', function () {
-    $('#scan').removeAttribute('data-state');
-    $('#scan-hint').textContent = 'Leyendo…';
-    setTimeout(function () { leido('8480000107008'); $('#scan-hint').textContent = 'Pon el código dentro del marco'; }, 1200);
-  });
-  function leido(codigo) {
-    var k = CODIGOS[codigo];
-    var s = $('#scan'), R = $('#scan-result');
-    var cambio, html;
-    if (k) {
-      var p = POR_K[k];
-      cambio = apuntar(k, 1, masBarata(p.p));
-      html = burbuja(k, 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">' + p.n + '</b><span class="tablet-body ac-muted">Apuntado en la lista</span></div>';
-    } else {
-      cambio = apuntarLibre('Producto escaneado (' + codigo + ')');
-      html = burbujaLibre('?', 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">Apuntado</b><span class="tablet-body ac-muted">Javier le pondrá nombre desde el móvil</span></div>';
-    }
-    R.innerHTML = html + '<span class="ac-add ac-add--xl" aria-pressed="true"><span class="ac-icon ac-i-add"></span>' + IC.check.replace('ac-icon', 'ac-icon ac-i-done') + '</span>' +
-      '<button class="ac-btn ac-btn--neutral" id="scan-otra">Otro</button>';
-    s.setAttribute('data-state', 'ok');
-    refrescar();
-    aviso('<span>Escaneado y apuntado</span>', [cambio]);
-    $('#scan-otra').addEventListener('click', function () {
-      s.removeAttribute('data-state');
-      if (stream && detector) {
-        tLeer = setInterval(function () {
-          var v = $('#video');
-          if (v.readyState < 2) return;
-          detector.detect(v).then(function (c) { if (c && c.length) { clearInterval(tLeer); leido(c[0].rawValue); } }).catch(function () {});
-        }, 350);
+  }
+  function bucle() {
+    clearTimeout(tLeer);
+    if (!stream) return;
+    var v = $('#video');
+    if (ocupado || v.readyState < 2) { tLeer = setTimeout(bucle, 250); return; }
+    detector.detect(v).then(function (cods) {
+      var c = cods && cods.length ? cods[0].rawValue : '';
+      if (c && c === candidato) {
+        candidato = '';
+        if (!(c === ultimoCod && Date.now() - ultimoVez < 3000)) leido(c);
+      } else {
+        candidato = c;
       }
+    }).catch(function () {}).then(function () { if (stream) tLeer = setTimeout(bucle, 200); });
+  }
+  $('#scan-cam').addEventListener('click', encenderCamara);
+  $('#scan-luz').addEventListener('click', function () {
+    if (!stream) return;
+    linterna = !linterna;
+    stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: linterna }] }).catch(function () {});
+    $('#scan-luz').setAttribute('aria-pressed', String(linterna));
+  });
+  $('#scan-demo').addEventListener('click', function () { leido('8480000107008'); });
+
+  var audio = null;
+  function pitido() {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'sine'; o.frequency.value = 1320;
+      g.gain.setValueAtTime(0.25, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.15);
+      o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + 0.16);
+    } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate(80);
+  }
+
+  function leido(codigo) {
+    ultimoCod = codigo; ultimoVez = Date.now();
+    ocupado = true;
+    pitido();
+    programarApagado();
+    var enPagina = estado.pagina === 'escanear' && !esMovil();
+    var s = $('#scan'), R = $('#scan-result');
+    clearTimeout(tResultado);
+    if (enPagina) {
+      R.innerHTML = burbujaLibre('…', 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">Buscando…</b><span class="tablet-body ac-muted">' + esc(codigo) + '</span></div>';
+      s.setAttribute('data-state', 'ok');
+    }
+    Codigos.buscar(codigo).catch(function () { return null; }).then(function (r) {
+      var cambio, html, nombre;
+      if (r && r.k && POR_K[r.k]) {
+        var p = POR_K[r.k];
+        nombre = p.n;
+        cambio = apuntar(r.k, 1, masBarata(p.p));
+        html = burbuja(r.k, 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">' + esc(p.n) + '</b><span class="tablet-body ac-muted">' +
+          (r.nombre ? esc(r.nombre) + ' · ' : '') + 'Apuntado</span></div>';
+      } else {
+        nombre = r && r.libre ? r.libre : 'Producto escaneado (' + codigo + ')';
+        cambio = apuntarLibre(nombre);
+        html = burbujaLibre(r && r.libre ? r.libre : '?', 'ac-bubble--lg') + '<div class="scan-res__txt"><b class="title">' + esc(r && r.libre ? r.libre : 'Apuntado') + '</b><span class="tablet-body ac-muted">' +
+          (r && r.libre ? 'Apuntado' : 'No lo conozco. Javier le pondrá nombre desde el móvil') + '</span></div>';
+      }
+      refrescar();
+      aviso('<span>' + esc(nombre) + ' a la lista</span>', [cambio]);
+      if (estado.pagina === 'escanear' && !esMovil()) {
+        R.innerHTML = html + '<span class="ac-add ac-add--xl" aria-pressed="true"><span class="ac-icon ac-i-add"></span>' + IC.check.replace('ac-icon', 'ac-icon ac-i-done') + '</span>';
+        s.setAttribute('data-state', 'ok');
+      }
+      tResultado = setTimeout(function () {
+        ocupado = false;
+        if (estado.pagina === 'escanear') { s.removeAttribute('data-state'); R.innerHTML = ''; }
+      }, 2200);
     });
   }
+
+  /* Lector USB o Bluetooth en modo teclado: teclea las cifras muy deprisa y pulsa Intro.
+     Se distingue de una persona porque entre tecla y tecla pasan menos de 60 ms. */
+  var teclas = '', ultimaTecla = 0;
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    var ahora = Date.now();
+    if (/^\d$/.test(e.key)) {
+      teclas = ahora - ultimaTecla > 60 ? e.key : teclas + e.key;
+      ultimaTecla = ahora;
+    } else if (e.key === 'Enter') {
+      if ([8, 12, 13].indexOf(teclas.length) !== -1 && ahora - ultimaTecla < 200) { e.preventDefault(); leido(teclas); }
+      teclas = '';
+    }
+  });
 
   /* ---------- Reposo ---------- */
   var tReposo = null, reposoActivo = true;
@@ -814,6 +923,7 @@
   Nube.iniciar({
     lista: function () { return estado.lista; },
     alEstado: pintarNube,
+    alCodigos: function (m) { Codigos.mezclar(m); },
     alUnirse: function () {
       estado.lista = [];
       ultimos = null;

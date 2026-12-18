@@ -61,14 +61,15 @@
         <div class="ac-scan__cam"><video id="video" playsinline muted></video><div class="scan-placeholder" id="scan-ph"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10 9v6M14 9v6M17 9v6"/></svg></div></div>
         <div class="ac-scan__frame"></div>
         <div class="ac-scan__laser"></div>
-        <div class="ac-scan__hint" id="scan-hint">Pon el código dentro del marco</div>
+        <div class="ac-scan__hint" id="scan-hint">Acerca el código</div>
+        <button class="scan-luz" id="scan-luz" aria-pressed="false" aria-label="Linterna" hidden><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6v5l-2 3v12h-2V10L9 7z"/></svg></button>
         <div class="ac-scan__result" id="scan-result"></div>
       </div>
       <div class="scan-side">
         <h1 class="title">Escanear</h1>
-        <p class="tablet-body ac-muted">Acerca el envase vacío a la cámara. Lo que se lea se apunta solo en la lista.</p>
+        <p class="tablet-body ac-muted">Acerca el envase vacío a la cámara. Suena un pitido y se apunta solo. Puedes pasar varios seguidos.</p>
         <button class="ac-btn ac-btn--primary ac-btn--xl ac-btn--block" id="scan-cam">Usar la cámara</button>
-        <button class="ac-btn ac-btn--neutral ac-btn--xl ac-btn--block" id="scan-demo">Probar sin cámara</button>
+        <button class="ac-btn ac-btn--neutral ac-btn--xl ac-btn--block" id="scan-demo">Probar con un código de ejemplo</button>
         <p class="caption ac-muted" id="scan-nota"></p>
       </div>
     </div>
@@ -134,6 +135,7 @@
 <script src="js/voz.js"></script>
 <script src="js/guia.js"></script>
 <script src="js/nube.js"></script>
+<script src="js/codigos.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

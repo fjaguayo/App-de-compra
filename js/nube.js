@@ -18,7 +18,7 @@ var Nube = (function () {
   var CAMPOS = ['k', 'libre', 'q', 's', 'hecho', 't'];
 
   var db = null, uid = null, hogar = null, cb = {};
-  var remoto = {}, listo = false, recienCreado = false, quitarEscucha = null, hogarAnterior;
+  var remoto = {}, listo = false, recienCreado = false, quitarEscucha = null, quitarCodigos = null, hogarAnterior;
   var estado = { fase: 'apagada', detalle: '' };
 
   function fijar(fase, detalle) {
@@ -116,6 +116,7 @@ var Nube = (function () {
       }
       if (estado.fase !== 'ok') fijar('ok');
       if (cb.alCambiar) cb.alCambiar(lista);
+      escucharCodigos();
     }, function (e) {
       if (hogarAnterior !== undefined && e && e.code === 'permission-denied') {
         /* El código del QR no valía (caducado o ya usado): vuelve a la casa de antes */
@@ -127,6 +128,20 @@ var Nube = (function () {
       }
       fijar('error', e && e.code);
     });
+  }
+
+  /* Códigos de barras aprendidos: se comparten entre los aparatos de la casa */
+  function escucharCodigos() {
+    if (quitarCodigos || !cb.alCodigos) return;
+    quitarCodigos = FB.onSnapshot(FB.collection(db, 'hogares', hogar, 'codigos'), function (snap) {
+      var m = {};
+      snap.forEach(function (d) { m[d.id] = d.data(); });
+      cb.alCodigos(m);
+    }, function () {});
+  }
+  function guardarCodigo(codigo, datos) {
+    if (!listo || !db || !/^\d{6,14}$/.test(codigo)) return;
+    FB.setDoc(FB.doc(db, 'hogares', hogar, 'codigos', codigo), datos).catch(function () {});
   }
 
   /* La app llama a esto cada vez que guarda: sube solo lo que ha cambiado */
@@ -166,6 +181,7 @@ var Nube = (function () {
   return {
     iniciar: iniciar,
     cambio: cambio,
+    guardarCodigo: guardarCodigo,
     invitar: invitar,
     qrSvg: qrSvg,
     estado: function () { return estado; },
