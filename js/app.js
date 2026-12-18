@@ -90,6 +90,7 @@
       if (t.dataset.p === p) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
     });
     $$('.page').forEach(function (pg) { pg.hidden = pg.id !== 'p-' + p; });
+    document.documentElement.setAttribute('data-pagina', p);
     var pg = $('#p-' + p);
     if (!quieto()) { pg.classList.remove('entra'); void pg.offsetWidth; pg.classList.add('entra'); }
     if (p === 'comprar') pintarRejilla(true);
@@ -105,44 +106,70 @@
     pendientes().forEach(function (i) { if (i.k) { var c = POR_K[i.k].c; cuenta[c] = (cuenta[c] || 0) + 1; } });
     $('#tipos').innerHTML = TIPOS.map(function (t) {
       var n = t.id === 'todo' ? 0 : (cuenta[t.id] || 0);
-      return '<button class="ac-sidenav__item" data-c="' + t.id + '"' + (estado.tipo === t.id ? ' aria-current="true"' : '') + '>' + t.nombre +
-        (n ? '<span class="ac-sidenav__count">' + n + '</span>' : '') + '</button>';
+      return '<button class="tipo" data-c="' + t.id + '" style="--c:' + t.color + ';--t:var(--tint-' + t.tint + ')"' + (estado.tipo === t.id ? ' aria-current="true"' : '') + '>' +
+        '<span class="tipo__punto"></span><span class="tipo__nombre">' + t.nombre + '</span>' +
+        (n ? '<span class="tipo__n">' + n + '</span>' : '') + '</button>';
     }).join('');
-    $$('#tipos .ac-sidenav__item').forEach(function (b) {
+    $$('#tipos .tipo').forEach(function (b) {
       b.addEventListener('click', function () {
-        estado.tipo = b.dataset.c;
-        $('#buscar').value = '';
-        pintarTipos();
-        pintarRejilla(true);
-        $('#comprar-scroll').scrollTop = 0;
+        if ($('#buscar').value) { $('#buscar').value = ''; pintarRejilla(false); }
+        marcarTipo(b.dataset.c);
+        var sc = $('#comprar-scroll');
+        var destino = b.dataset.c === 'todo' ? 0 : ($('#sec-' + b.dataset.c) ? $('#sec-' + b.dataset.c).offsetTop - sc.offsetTop - 8 : 0);
+        bloqueoEspia = Date.now() + 700;
+        sc.scrollTo({ top: destino, behavior: quieto() ? 'auto' : 'smooth' });
       });
     });
   }
+  function marcarTipo(id) {
+    estado.tipo = id;
+    $$('#tipos .tipo').forEach(function (x) { if (x.dataset.c === id) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+  }
+  /* Al desplazarse, se marca el tipo que se está viendo */
+  var bloqueoEspia = 0;
+  $('#comprar-scroll').addEventListener('scroll', function () {
+    if (Date.now() < bloqueoEspia || $('#buscar').value) return;
+    var sc = this, actual = 'todo';
+    if (sc.scrollTop > 20) {
+      $$('.seccion', sc).forEach(function (sec) { if (sec.offsetTop - sc.offsetTop - 120 <= sc.scrollTop) actual = sec.dataset.c; });
+    }
+    if (actual !== estado.tipo) marcarTipo(actual);
+  }, { passive: true });
 
-  /* ---------- Baldosas ---------- */
+  /* ---------- Secciones y baldosas ---------- */
+  function baldosa(p, i, animar) {
+    var it = enLista(p.k);
+    var marca = it && !it.hecho ? '<span class="ac-food__inlist">' + cant(it.q) + ' ' + p.u + '</span>' : '';
+    return '<button class="ac-food' + (animar && !quieto() ? ' entra' : '') + (marca ? ' en-lista' : '') + '" style="--i:' + i + '" data-k="' + p.k + '">' +
+      '<span class="ac-food__name">' + p.n + '</span><span class="ac-food__price">desde ' + euros(minimo(p.p)) + '/' + p.u + '</span>' +
+      burbuja(p.k) + marca + '</button>';
+  }
   function pintarRejilla(animar) {
     var q = Voz.sonido($('#buscar').value);
-    var tipo = TIPOS.filter(function (t) { return t.id === estado.tipo; })[0];
-    $('#tipo-titulo').textContent = q ? 'Buscando' : tipo.nombre;
-    var lista = PRODUCTOS.filter(function (p) {
-      if (q) return (' ' + Voz.sonido(p.n + ' ' + p.a.join(' '))).indexOf(' ' + q) !== -1 || Voz.sonido(p.n).indexOf(q) !== -1;
-      return estado.tipo === 'todo' || p.c === estado.tipo;
+    $('#tipo-titulo').textContent = q ? 'Buscando' : '¿Qué falta en casa?';
+    var g = $('#grid'), n = 0, html = '';
+    TIPOS.forEach(function (t) {
+      if (t.id === 'todo') return;
+      var prods = PRODUCTOS.filter(function (p) {
+        if (p.c !== t.id) return false;
+        if (!q) return true;
+        return (' ' + Voz.sonido(p.n + ' ' + p.a.join(' '))).indexOf(' ' + q) !== -1 || Voz.sonido(p.n).indexOf(q) !== -1;
+      });
+      if (!prods.length) return;
+      var enL = prods.filter(function (p) { var it = enLista(p.k); return it && !it.hecho; }).length;
+      html += '<section class="seccion" id="sec-' + t.id + '" data-c="' + t.id + '" style="--c:' + t.color + ';--t:var(--tint-' + t.tint + ')">' +
+        '<header class="seccion__cab"><h2>' + t.nombre + '</h2>' +
+        (enL ? '<span class="seccion__n">' + enL + ' en la lista</span>' : '') + '</header>' +
+        '<div class="ac-foodgrid">' + prods.map(function (p) { return baldosa(p, n++, animar); }).join('') + '</div></section>';
     });
-    var g = $('#grid');
-    if (!lista.length) {
+    if (!html) {
       g.innerHTML = '<div class="vacio-busqueda tablet-body ac-muted">No hay nada con ese nombre. Prueba con el micrófono.</div>';
       return;
     }
-    g.innerHTML = lista.map(function (p, i) {
-      var it = enLista(p.k);
-      var marca = it && !it.hecho ? '<span class="ac-food__inlist">' + cant(it.q) + ' ' + p.u + '</span>' : '';
-      return '<button class="ac-food' + (animar && !quieto() ? ' entra' : '') + '" style="--tint:var(--tint-' + p.t + ');--i:' + i + '" data-k="' + p.k + '">' +
-        '<span class="ac-food__name">' + p.n + '</span><span class="ac-food__price">desde ' + euros(minimo(p.p)) + '/' + p.u + '</span>' +
-        burbuja(p.k) + marca + '</button>';
-    }).join('');
+    g.innerHTML = html;
     $$('.ac-food', g).forEach(function (b) { b.addEventListener('click', function () { abrirFicha(POR_K[b.dataset.k], b); }); });
   }
-  $('#buscar').addEventListener('input', function () { pintarRejilla(false); });
+  $('#buscar').addEventListener('input', function () { pintarRejilla(false); $('#comprar-scroll').scrollTop = 0; marcarTipo('todo'); });
 
   /* ---------- Ficha que sube desde abajo ---------- */
   function cerrarCapa(cb) {
@@ -262,12 +289,12 @@
       grupos.forEach(function (g, si) {
         if (!g.length) return;
         var tot = g.reduce(function (s, i) { return s + POR_K[i.k].p[si] * i.q; }, 0);
-        html += '<h2 class="ac-group-h"><span class="ac-store">' + TIENDAS[si].id + '</span><span>' + TIENDAS[si].nombre + '</span><span>unos ' + euros(tot) + '</span></h2>';
-        html += '<ul class="ac-list lista-grande">' + g.map(function (i) { return filaLista(i, si); }).join('') + '</ul>';
+        html += '<section class="seccion seccion--tienda"><header class="seccion__cab"><h2><span class="ac-store">' + TIENDAS[si].id + '</span>' + TIENDAS[si].nombre + '</h2><span class="seccion__n">unos ' + euros(tot) + '</span></header>';
+        html += '<ul class="ac-list lista-grande">' + g.map(function (i) { return filaLista(i, si); }).join('') + '</ul></section>';
       });
       if (libres.length) {
-        html += '<h2 class="ac-group-h"><span class="ac-store ac-store--libre">?</span><span>Apuntado tal cual</span><span>se revisa en el móvil</span></h2>';
-        html += '<ul class="ac-list lista-grande">' + libres.map(function (i) { return filaLista(i, -1); }).join('') + '</ul>';
+        html += '<section class="seccion seccion--libre"><header class="seccion__cab"><h2><span class="ac-store ac-store--libre">?</span>Apuntado tal cual</h2><span class="seccion__n">se revisa en el móvil</span></header>';
+        html += '<ul class="ac-list lista-grande">' + libres.map(function (i) { return filaLista(i, -1); }).join('') + '</ul></section>';
       }
       cuerpo.innerHTML = html;
     }
@@ -460,6 +487,7 @@
     });
   }
   $('#mic').addEventListener('click', abrirVoz);
+  $('#mic-lado').addEventListener('click', abrirVoz);
 
   /* ---------- Escáner ---------- */
   var stream = null, detector = null, tLeer = null;
@@ -580,7 +608,7 @@
   }
   interruptor('#sw-noche', function (v) {
     if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
-    $('meta[name="theme-color"]').setAttribute('content', v ? '#000000' : '#f3f4f6');
+    $('meta[name="theme-color"]').setAttribute('content', v ? '#0d2b29' : '#0b7f78');
   });
   interruptor('#sw-quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
   interruptor('#sw-reposo', function (v) { reposoActivo = v; vigilar(); });
@@ -603,6 +631,7 @@
 
   /* ---------- Arranque ---------- */
   pintarFecha();
+  document.documentElement.setAttribute('data-pagina', 'comprar');
   refrescar();
   pintarRejilla(true);
   vigilar();

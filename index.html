@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#f3f4f6">
+<meta name="theme-color" content="#0b7f78">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Compra · demo</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -28,13 +28,16 @@
   <!-- Comprar -->
   <main class="page" id="p-comprar">
     <div class="layout">
-      <nav class="ac-sidenav" aria-label="Tipos de producto" id="tipos"></nav>
+      <aside class="lado">
+        <nav class="ac-sidenav tipos" aria-label="Tipos de producto" id="tipos"></nav>
+        <button class="lado__mic" id="mic-lado"><span class="mic-fab__orb"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span><span>Dime qué<br>falta</span></button>
+      </aside>
       <section class="scroller" id="comprar-scroll">
         <div class="ac-card__head page-head">
           <h1 class="title" id="tipo-titulo">Todo</h1>
           <div class="ac-search" style="width:340px"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="ac-input" id="buscar" type="search" placeholder="Buscar comida" aria-label="Buscar comida" autocomplete="off"></div>
         </div>
-        <div class="ac-foodgrid" id="grid"></div>
+        <div class="secciones" id="grid"></div>
       </section>
     </div>
   </main>

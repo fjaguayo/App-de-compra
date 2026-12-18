@@ -6,15 +6,15 @@ var TIENDAS = [
 ];
 
 var TIPOS = [
-  { id: 'todo', nombre: 'Todo' },
-  { id: 'verdura', nombre: 'Verdura' },
-  { id: 'fruta', nombre: 'Fruta' },
-  { id: 'carne', nombre: 'Carne' },
-  { id: 'pescado', nombre: 'Pescado' },
-  { id: 'lacteos', nombre: 'Lácteos y huevos' },
-  { id: 'despensa', nombre: 'Despensa' },
-  { id: 'limpieza', nombre: 'Limpieza' },
-  { id: 'higiene', nombre: 'Higiene' }
+  { id: 'todo', nombre: 'Todo', color: '#0b7f78', tint: 'brand' },
+  { id: 'verdura', nombre: 'Verdura', color: '#2f8a4e', tint: 'veg' },
+  { id: 'fruta', nombre: 'Fruta', color: '#d9791a', tint: 'fruit' },
+  { id: 'carne', nombre: 'Carne', color: '#c24a5a', tint: 'meat' },
+  { id: 'pescado', nombre: 'Pescado', color: '#2f74b5', tint: 'fish' },
+  { id: 'lacteos', nombre: 'Lácteos y huevos', color: '#3f8fb0', tint: 'dairy' },
+  { id: 'despensa', nombre: 'Despensa', color: '#a57b23', tint: 'pantry' },
+  { id: 'limpieza', nombre: 'Limpieza', color: '#3d8a84', tint: 'home' },
+  { id: 'higiene', nombre: 'Higiene', color: '#8a62a8', tint: 'care' }
 ];
 
 /* k: clave (y nombre del dibujo), n: nombre, c: tipo, t: color de baldosa,
@@ -37,8 +37,8 @@ var PRODUCTOS = [
   { k: 'pan', n: 'Pan', c: 'despensa', t: 'pantry', u: 'ud', p: [0.59, 1.1, 0.69], a: ['barra', 'barras de pan', 'barra de pan'] },
   { k: 'detergente', n: 'Detergente', c: 'limpieza', t: 'home', u: 'L', p: [2.1, 3.4, 1.95], a: ['jabon de la ropa', 'detergente lavadora'] },
   { k: 'lejia', n: 'Lejía', c: 'limpieza', t: 'home', u: 'L', p: [1.05, 1.45, 0.95], a: ['lejia', 'legia', 'leija'] },
-  { k: 'jabon', n: 'Jabón de manos', c: 'higiene', t: 'home', u: 'ud', p: [1.2, 1.85, 0.99], a: ['jabon', 'gel de manos'] },
-  { k: 'papel', n: 'Papel higiénico', c: 'higiene', t: 'home', u: 'paquete', p: [3.59, 4.8, 3.79], a: ['papel', 'papel de bater', 'rollos de papel'] }
+  { k: 'jabon', n: 'Jabón de manos', c: 'higiene', t: 'care', u: 'ud', p: [1.2, 1.85, 0.99], a: ['jabon', 'gel de manos'] },
+  { k: 'papel', n: 'Papel higiénico', c: 'higiene', t: 'care', u: 'paquete', p: [3.59, 4.8, 3.79], a: ['papel', 'papel de bater', 'rollos de papel'] }
 ];
 
 /* Códigos de barras de ejemplo para el escáner */
