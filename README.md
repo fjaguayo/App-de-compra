@@ -22,6 +22,8 @@ Toca **«Dime qué falta»** y habla normal. Dentro de la app, el botón **«¿Q
 
 Antes de hacer nada enseña lo que ha entendido y lo hace solo a los 4 segundos; con la X se quita lo que no era. Lo que no conoce se apunta tal cual. Para oír hace falta internet (es el reconocimiento de voz de Chrome).
 
+Al publicar cambios, sube el número `?v=` de los `<link>` y `<script>` de `index.html` (y `comandos.html`): así las tablets no se quedan con CSS o JS viejos en caché.
+
 La guía sale de [`js/guia.js`](js/guia.js): si se añade una orden en [`js/voz.js`](js/voz.js), se apunta también ahí y aparece sola en la app y en la hoja.
 
 ## Qué se puede probar
