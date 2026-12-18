@@ -1357,6 +1357,7 @@
       item.k = k;
       item.q = item.q || 1;
       item.s = masBarata(p.p);
+      if (!item.hecho) Pronto.apuntado(k, item.t);
     }
     ultimos = null;
     refrescar();
