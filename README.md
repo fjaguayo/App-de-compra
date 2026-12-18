@@ -1,4 +1,6 @@
-# App de compra · demo v1 de la tablet
+# Apunta · demo v1 de la tablet
+
+**Apunta** es el nombre de la app. El logo (bolsa con una marca de hecho) está en `icono.svg` y sus variantes en `marca/`.
 
 Demo web para ver la interfaz de la tablet de la cocina: cómo se mueve y cómo se apuntan las cosas. **No guarda nada**: al recargar, la lista vuelve a como estaba al principio. Los precios son de ejemplo.
 
