@@ -1,0 +1,106 @@
+/* Plantilla de diseño · App Compra — generated from tokens.json */
+:root, [data-theme="light"] {
+  --bg: #f3f4f6;
+  --card: #ffffff;
+  --field: #eef0f2;
+  --bubble: #eceef1;
+  --ink: #111418;
+  --ink-muted: #5f6670;
+  --line: #e6e8eb;
+  --line-strong: #7a828c;
+  --brand: #0b7f78;
+  --brand-soft: #d7f3ef;
+  --brand-ink: #0a5f5a;
+  --on-brand: #ffffff;
+  --low: #f5a524;
+  --low-soft: #fff1d6;
+  --low-ink: #7a4a00;
+  --out: #c62f25;
+  --out-soft: #ffe4e1;
+  --out-ink: #b3261e;
+  --on-out: #ffffff;
+  --focus: #2563eb;
+  --tint-veg: #e3f4ee;
+  --tint-fruit: #f7efe4;
+  --tint-meat: #f6ebee;
+  --tint-fish: #e7eef6;
+  --tint-dairy: #e9f1f5;
+  --tint-pantry: #f5f1e3;
+  --tint-home: #eef0f2;
+  --on-tint: #111418;
+  --on-tint-muted: #4f5661;
+  --scrim: rgba(17, 20, 24, 0.45);
+  --shadow-card: 0 1px 2px rgba(17, 20, 24, 0.04), 0 2px 10px rgba(17, 20, 24, 0.05);
+  --shadow-float: 0 6px 24px rgba(17, 20, 24, 0.14);
+}
+[data-theme="dark"] {
+  --bg: #000000;
+  --card: #1c1c1e;
+  --field: #2c2c2e;
+  --bubble: #e9ebee;
+  --ink: #f2f3f5;
+  --ink-muted: #a1a7b0;
+  --line: #2c2c2e;
+  --line-strong: #6b7078;
+  --brand: #3dd6c8;
+  --brand-soft: #123a37;
+  --brand-ink: #9ff0e6;
+  --on-brand: #000000;
+  --low: #f5a524;
+  --low-soft: #3a2a0c;
+  --low-ink: #ffd38a;
+  --out: #ff6b61;
+  --out-soft: #3f1513;
+  --out-ink: #ffb4ab;
+  --on-out: #000000;
+  --focus: #8ab4ff;
+  --tint-veg: #e3f4ee;
+  --tint-fruit: #f7efe4;
+  --tint-meat: #f6ebee;
+  --tint-fish: #e7eef6;
+  --tint-dairy: #e9f1f5;
+  --tint-pantry: #f5f1e3;
+  --tint-home: #eef0f2;
+  --on-tint: #111418;
+  --on-tint-muted: #4f5661;
+  --scrim: rgba(0, 0, 0, 0.7);
+  --shadow-card: none;
+  --shadow-float: 0 6px 24px rgba(0, 0, 0, 0.6);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --touch-tablet: 80px;
+  --touch-mobile: 52px;
+  --add-button: 44px;
+  --tile-min: 190px;
+  --dur-tap: 120ms;
+  --dur-fast: 180ms;
+  --dur-base: 280ms;
+  --dur-ring: 700ms;
+  --dur-undo: 6000ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --font-sans: Onest, "Segoe UI", system-ui, sans-serif;
+}
+.number-xl { font-family: var(--font-sans); font-size: 56px; line-height: 60px; font-weight: 700; }
+.title { font-family: var(--font-sans); font-size: 32px; line-height: 38px; font-weight: 700; }
+.heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 700; }
+.button-xl { font-family: var(--font-sans); font-size: 24px; line-height: 28px; font-weight: 700; }
+.tile-label { font-family: var(--font-sans); font-size: 24px; line-height: 28px; font-weight: 700; }
+.tablet-body { font-family: var(--font-sans); font-size: 22px; line-height: 30px; font-weight: 600; }
+.body { font-family: var(--font-sans); font-size: 17px; line-height: 24px; font-weight: 600; }
+.body-strong { font-family: var(--font-sans); font-size: 17px; line-height: 24px; font-weight: 700; }
+.label { font-family: var(--font-sans); font-size: 14px; line-height: 18px; font-weight: 700; }
+.caption { font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 600; }

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a94e0">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Compra · demo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/bundle.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/tema.css">
+</head>
+<body>
+<div id="app">
+  <header class="ac-topnav">
+    <div class="ac-topnav__brand"><b>Hola, mamá</b><span id="fecha"></span></div>
+    <nav class="ac-topnav__tabs" aria-label="Funciones" id="tabs">
+      <button class="ac-topnav__tab" data-p="comprar" aria-current="page"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.2L20 8H7"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/></svg>Comprar</button>
+      <button class="ac-topnav__tab" data-p="lista" id="tab-lista"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>Mi lista<span class="ac-badge" id="badge">0</span></button>
+      <button class="ac-topnav__tab" data-p="escanear"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10 9v6M14 9v6M17 9v6"/></svg>Escanear</button>
+      <button class="ac-topnav__tab" data-p="precios"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/></svg>Precios</button>
+      <button class="ac-topnav__tab" data-p="ajustes"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Ajustes</button>
+    </nav>
+  </header>
+
+  <!-- Comprar -->
+  <main class="page" id="p-comprar">
+    <div class="layout">
+      <aside class="lado">
+        <nav class="ac-sidenav tipos" aria-label="Tipos de producto" id="tipos"></nav>
+        <button class="lado__mic" id="mic-lado"><span class="mic-fab__orb"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span><span>Dime qué<br>falta</span></button>
+      </aside>
+      <section class="scroller" id="comprar-scroll">
+        <div class="ac-card__head page-head">
+          <h1 class="title" id="tipo-titulo">Todo</h1>
+          <div class="ac-search" style="width:340px"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="ac-input" id="buscar" type="search" placeholder="Buscar comida" aria-label="Buscar comida" autocomplete="off"></div>
+        </div>
+        <div class="secciones" id="grid"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Mi lista -->
+  <main class="page" id="p-lista" hidden>
+    <div class="layout layout--lista">
+      <section class="scroller" id="lista-cuerpo"></section>
+      <aside class="lista-resumen" id="lista-resumen"></aside>
+    </div>
+  </main>
+
+  <!-- Escanear -->
+  <main class="page" id="p-escanear" hidden>
+    <div class="scan-page">
+      <div class="ac-scan" id="scan">
+        <div class="ac-scan__cam"><video id="video" playsinline muted></video><div class="scan-placeholder" id="scan-ph"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10 9v6M14 9v6M17 9v6"/></svg></div></div>
+        <div class="ac-scan__frame"></div>
+        <div class="ac-scan__laser"></div>
+        <div class="ac-scan__hint" id="scan-hint">Pon el código dentro del marco</div>
+        <div class="ac-scan__result" id="scan-result"></div>
+      </div>
+      <div class="scan-side">
+        <h1 class="title">Escanear</h1>
+        <p class="tablet-body ac-muted">Acerca el envase vacío a la cámara. Lo que se lea se apunta solo en la lista.</p>
+        <button class="ac-btn ac-btn--primary ac-btn--xl ac-btn--block" id="scan-cam">Usar la cámara</button>
+        <button class="ac-btn ac-btn--neutral ac-btn--xl ac-btn--block" id="scan-demo">Probar sin cámara</button>
+        <p class="caption ac-muted" id="scan-nota"></p>
+      </div>
+    </div>
+  </main>
+
+  <!-- Precios -->
+  <main class="page" id="p-precios" hidden>
+    <section class="scroller scroller--full">
+      <div class="page-head"><h1 class="title">Precios</h1><span class="tablet-body ac-muted">Por kilo, litro o unidad · precios de ejemplo del <span class="js-fecha-precios"></span></span></div>
+      <div class="precios-grid" id="precios"></div>
+    </section>
+  </main>
+
+  <!-- Ajustes -->
+  <main class="page" id="p-ajustes" hidden>
+    <section class="scroller scroller--full">
+      <div class="page-head"><h1 class="title">Ajustes</h1></div>
+      <div class="ajustes">
+        <div class="ac-card">
+          <button class="ac-switch" role="switch" aria-checked="false" id="sw-noche"><span class="ac-switch__label">Tema Noche</span><span class="ac-switch__track"><span class="ac-switch__thumb"></span></span></button>
+          <button class="ac-switch" role="switch" aria-checked="false" id="sw-quieto"><span class="ac-switch__label">Reducir animaciones</span><span class="ac-switch__track"><span class="ac-switch__thumb"></span></span></button>
+          <button class="ac-switch" role="switch" aria-checked="true" id="sw-reposo"><span class="ac-switch__label">Reposo a los 2 minutos sin tocar</span><span class="ac-switch__track"><span class="ac-switch__thumb"></span></span></button>
+        </div>
+        <div class="ac-card ajustes__botones">
+          <button class="ac-btn ac-btn--tonal ac-btn--xl" id="btn-completa">Pantalla completa</button>
+          <button class="ac-btn ac-btn--neutral ac-btn--xl" id="btn-reposo">Ver el reposo</button>
+          <button class="ac-btn ac-btn--neutral ac-btn--xl" id="btn-reiniciar">Empezar de cero</button>
+        </div>
+        <div class="ac-card">
+          <p class="body" style="margin:0">Esto es una demo para ver cómo queda. No guarda nada: al recargar la página la lista vuelve a como estaba al principio. Los precios son de ejemplo.</p>
+          <p class="caption ac-muted" style="margin:8px 0 0" id="info-voz"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <button class="mic-fab" id="mic" aria-label="Dime qué falta"><span class="mic-fab__orb"><svg class="ac-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg></span>Dime qué falta</button>
+
+  <div id="capa"></div>
+  <div id="avisos"></div>
+  <div id="reposo" hidden></div>
+</div>
+
+<script src="js/datos.js"></script>
+<script src="js/voz.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
