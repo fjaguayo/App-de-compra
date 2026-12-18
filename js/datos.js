@@ -21,12 +21,12 @@ var TIPOS = [
    u: unidad, p: precio por unidad en [Mercadona, Hipercor, Lidl],
    a: otras formas de decirlo (para la voz) */
 var PRODUCTOS = [
-  { k: 'tomate', n: 'Tomate', c: 'verdura', t: 'veg', u: 'kg', p: [2.19, 2.95, 1.99], a: ['tomates'] },
   { k: 'zanahoria', n: 'Zanahoria', c: 'verdura', t: 'veg', u: 'kg', p: [0.99, 1.45, 0.89], a: ['zanahorias'] },
   { k: 'lechuga', n: 'Lechuga', c: 'verdura', t: 'veg', u: 'ud', p: [0.85, 1.2, 0.79], a: ['lechugas', 'ensalada'] },
   { k: 'platano', n: 'Plátano', c: 'fruta', t: 'fruit', u: 'kg', p: [1.99, 2.6, 1.79], a: ['platanos', 'banana', 'bananas'] },
   { k: 'manzana', n: 'Manzana', c: 'fruta', t: 'fruit', u: 'kg', p: [1.89, 2.49, 1.69], a: ['manzanas'] },
   { k: 'naranja', n: 'Naranja', c: 'fruta', t: 'fruit', u: 'kg', p: [1.39, 1.95, 1.29], a: ['naranjas'] },
+  { k: 'tomate', n: 'Tomate', c: 'fruta', t: 'fruit', u: 'kg', p: [2.19, 2.95, 1.99], a: ['tomates'] },
   { k: 'filete', n: 'Filete de ternera', c: 'carne', t: 'meat', u: 'kg', p: [12.95, 15.9, 11.99], a: ['filete', 'filetes', 'ternera'] },
   { k: 'pollo', n: 'Muslos de pollo', c: 'carne', t: 'meat', u: 'kg', p: [3.19, 4.95, 3.29], a: ['pollo', 'muslos'] },
   { k: 'pescado', n: 'Merluza', c: 'pescado', t: 'fish', u: 'kg', p: [8.9, 7.75, 7.99], a: ['pescado', 'merluzas'] },
