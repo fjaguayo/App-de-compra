@@ -26,6 +26,14 @@ Al publicar cambios, sube el número `?v=` de los `<link>` y `<script>` de `inde
 
 La guía sale de [`js/guia.js`](js/guia.js): si se añade una orden en [`js/voz.js`](js/voz.js), se apunta también ahí y aparece sola en la app y en la hoja.
 
+## Novedades
+
+- **Móvil, pestaña Revisar**: lo que la tablet apuntó tal cual porque no lo entendió, los códigos que nadie conoce y las baldosas nuevas del escáner. Al corregirlo, la app aprende la palabra (se guarda en `hogares/{id}/alias`).
+- **Lo que se acaba**: con 4 apuntes o más de un producto calcula cada cuánto hace falta (`hogares/{id}/historial`). Avisa en el móvil y pregunta en la tablet como mucho una vez al día. Nunca apunta nada solo.
+- **Precios del ticket**: foto en el móvil, se lee allí mismo y los precios quedan para toda la casa (`hogares/{id}/precios`).
+- **Escribir**: pizarra en la tablet. La letra la lee la app de la tablet (ML Kit) o, en Chrome, el teclado del sistema.
+- **App de la tablet**: modo quiosco de verdad, ver `android/README.md`.
+
 ## Qué se puede probar
 
 - **Comprar**: tipos a la izquierda, baldosas de comida, buscador. Al tocar una comida sube la ficha con -1/+1, precio por kilo en Mercadona, Hipercor y Lidl (el más barato marcado) y «Añadir a la lista». El dibujo vuela hasta «Mi lista» y sale el aviso con «Deshacer» durante 6 s.
@@ -62,5 +70,7 @@ y abrir `http://localhost:8000`. Para la voz y la cámara en la tablet tiene que
 - `js/vendor/firebase.js`: Firebase 13.5.1 y qrcode-generator 2.0.4 empaquetados con esbuild (sin CDN).
 - `js/vendor/barcode-detector.js` y `zxing_reader.wasm`: lector de códigos incluido (barcode-detector 3.2.6 + zxing-wasm 3.1.9, MIT) para cuando Chrome no trae el suyo. Solo se descarga si hace falta.
 - `firebase/`: reglas de Firestore y pasos para el proyecto de Firebase.
+- `js/ticket.js`: lee la foto del ticket en el móvil y saca líneas con precio. Usa Tesseract.js 7 (Apache-2.0) con el español, todo en `js/vendor/ocr/` (unos 6 MB, solo se descarga al usarlo).
+- `android/`: app de la tablet en modo quiosco (Kotlin). Se compila sola en GitHub Actions; instrucciones en `android/README.md`.
 - `docs/comprobaciones-v2.md`: guía paso a paso para probar la v2, con checklist.
-- `img/`: dibujos de la plantilla (y la lejía, nueva con la misma receta).
+- `img/`: dibujos de los 93 productos del catálogo.
