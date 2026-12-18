@@ -813,6 +813,151 @@
       b.addEventListener('click', function () { abrirVoz(GUIA[+b.dataset.g].ejemplos[+b.dataset.e]); });
     });
   }
+  /* ---------- Escribir a mano ----------
+     Pizarra donde se escribe con el dedo. Quién lee la letra, por orden:
+     1. La app de la tablet (modo quiosco), con ML Kit de Google: gratis y sin internet.
+     2. El lector de escritura del navegador, si lo tiene en español (hoy solo en ChromeOS).
+     3. Si no hay ninguno, un cuadro de texto grande: el teclado del sistema (Gboard)
+        tiene su propio modo de escritura a mano.
+     Lo que se lee pasa por el mismo intérprete que la voz («tomate y legia» → Tomate, Lejía). */
+  var Escritura = (function () {
+    var pendientes = {}, nId = 0;
+    window.ApuntaNativoRespuesta = function (id, json) {
+      var cb = pendientes[id];
+      delete pendientes[id];
+      if (!cb) return;
+      try { cb(JSON.parse(json) || []); } catch (e) { cb([]); }
+    };
+    function nativo() {
+      try { return !!(window.ApuntaNativo && ApuntaNativo.escrituraDisponible && ApuntaNativo.escrituraDisponible()); } catch (e) { return false; }
+    }
+    var web = null;
+    var webListo = (navigator.queryHandwritingRecognizer
+      ? navigator.queryHandwritingRecognizer({ languages: ['es'] }).then(function (r) { return !!r; }).catch(function () { return false; })
+      : Promise.resolve(false));
+    function modo() { return nativo() ? Promise.resolve('nativo') : webListo.then(function (ok) { return ok ? 'web' : 'texto'; }); }
+    /* trazos: [[{x,y,t}, ...], ...] -> promesa con hasta 3 candidatos */
+    function leer(trazos, m) {
+      if (m === 'nativo') {
+        return new Promise(function (ok) {
+          var id = 'e' + (++nId);
+          pendientes[id] = ok;
+          setTimeout(function () { if (pendientes[id]) { delete pendientes[id]; ok([]); } }, 8000);
+          try { ApuntaNativo.reconocerEscritura(id, JSON.stringify(trazos)); } catch (e) { delete pendientes[id]; ok([]); }
+        });
+      }
+      if (m === 'web') {
+        return (web ? Promise.resolve(web) : navigator.createHandwritingRecognizer({ languages: ['es'] }).then(function (r) { web = r; return r; }))
+          .then(function (rec) {
+            var dib = rec.startDrawing({ recognitionType: 'text', inputType: 'touch', alternatives: 3 });
+            trazos.forEach(function (tr) {
+              var st = new HandwritingStroke();
+              tr.forEach(function (pt) { st.addPoint({ x: pt.x, y: pt.y, t: pt.t }); });
+              dib.addStroke(st);
+            });
+            return dib.getPrediction().then(function (pr) { dib.clear(); return (pr || []).map(function (x) { return x.text; }); });
+          }).catch(function () { return []; });
+      }
+      return Promise.resolve([]);
+    }
+    return { modo: modo, leer: leer };
+  })();
+
+  function abrirEscribir() {
+    var t = $('#avisos .ac-toast'); if (t) t.remove();
+    Escritura.modo().then(function (m) {
+      var conLienzo = m !== 'texto';
+      $('#capa').innerHTML =
+        '<div class="ac-scrim ac-scrim--center"><div class="voz pizarra" role="dialog" aria-modal="true" aria-label="Escribe lo que falta">' +
+        '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+        '<h2 class="title">Escribe lo que falta</h2>' +
+        (conLienzo
+          ? '<p class="voz__texto">Con el dedo, en grande. Por ejemplo: «tomate, leche».</p>' +
+            '<canvas class="pizarra__lienzo" id="pz-lienzo" aria-label="Pizarra para escribir"></canvas>' +
+            '<div class="pizarra__leido"><span class="caption ac-muted">Leo:</span><div class="mv-chips" id="pz-cand"><span class="ac-muted">…</span></div></div>'
+          : '<p class="voz__texto">Escribe aquí. Si el teclado tiene el lápiz, también puedes escribir con el dedo.</p>' +
+            '<input class="pizarra__texto" id="pz-texto" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Tomate, leche…">') +
+        '<div class="voz__pie"><button class="ac-btn ac-btn--neutral ac-btn--xl" id="pz-borrar">Borrar</button>' +
+        '<button class="ac-btn ac-btn--primary ac-btn--xl" id="pz-ok">' + IC.check + '<span>Listo</span></button></div>' +
+        '</div></div>';
+      var capa = $('#capa .ac-scrim');
+      $('.voz__cerrar', capa).addEventListener('click', function () { cerrarCapa(); });
+      var elegido = '';
+      function terminar() {
+        var txt = conLienzo ? elegido : $('#pz-texto').value.trim();
+        if (!txt) return;
+        $('#capa').innerHTML = '';
+        abrirVoz(txt);
+      }
+      $('#pz-ok').addEventListener('click', terminar);
+      if (!conLienzo) {
+        var inp = $('#pz-texto');
+        setTimeout(function () { inp.focus(); }, 50);
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') terminar(); });
+        $('#pz-borrar').addEventListener('click', function () { inp.value = ''; inp.focus(); });
+        return;
+      }
+      var cv = $('#pz-lienzo'), g = cv.getContext('2d');
+      var dpr = window.devicePixelRatio || 1;
+      var r = cv.getBoundingClientRect();
+      cv.width = r.width * dpr; cv.height = r.height * dpr;
+      g.scale(dpr, dpr);
+      g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink') || '#111';
+      var trazos = [], actual = null, t0 = 0, tLeer = null;
+      function punto(e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top, t: Date.now() - t0 }; }
+      cv.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        cv.setPointerCapture(e.pointerId);
+        if (!t0) t0 = Date.now();
+        clearTimeout(tLeer);
+        actual = [punto(e)];
+        trazos.push(actual);
+        g.beginPath(); g.moveTo(actual[0].x, actual[0].y); g.lineTo(actual[0].x + 0.1, actual[0].y); g.stroke();
+      });
+      cv.addEventListener('pointermove', function (e) {
+        if (!actual) return;
+        var p = punto(e), u = actual[actual.length - 1];
+        actual.push(p);
+        g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(p.x, p.y); g.stroke();
+      });
+      function soltar() {
+        if (!actual) return;
+        actual = null;
+        clearTimeout(tLeer);
+        tLeer = setTimeout(leer, 700);
+      }
+      cv.addEventListener('pointerup', soltar);
+      cv.addEventListener('pointercancel', soltar);
+      function pintarCand(cands) {
+        var C = $('#pz-cand');
+        if (!C) return;
+        elegido = cands[0] || '';
+        C.innerHTML = cands.length ? cands.map(function (c, i) { return '<button class="mv-chip' + (i === 0 ? ' is-on' : '') + '" data-i="' + i + '"><span>' + esc(c) + '</span></button>'; }).join('')
+          : '<span class="ac-muted">…</span>';
+        $$('button', C).forEach(function (b) {
+          b.addEventListener('click', function () {
+            elegido = cands[+b.dataset.i];
+            $$('button', C).forEach(function (x) { x.classList.toggle('is-on', x === b); });
+          });
+        });
+      }
+      function leer() {
+        if (!trazos.length) return;
+        Escritura.leer(trazos, m).then(function (c) {
+          pintarCand(c.filter(function (x, i, a) { return x && a.indexOf(x) === i; }).slice(0, 3));
+        });
+      }
+      $('#pz-borrar').addEventListener('click', function () {
+        trazos = []; t0 = 0; clearTimeout(tLeer);
+        g.clearRect(0, 0, cv.width, cv.height);
+        pintarCand([]);
+      });
+    });
+  }
+  $('#escribir-lado').addEventListener('click', abrirEscribir);
+  window.abrirEscribir = abrirEscribir;
+
   $('#mic').addEventListener('click', function () { abrirVoz(); });
   $('#mic-lado').addEventListener('click', function () { abrirVoz(); });
 

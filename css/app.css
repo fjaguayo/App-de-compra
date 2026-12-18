@@ -407,3 +407,25 @@ button { -webkit-tap-highlight-color: transparent; }
 .mv-ticket__pie { flex-direction: row; justify-content: space-between; padding: 16px 14px 24px; }
 .mv-ticket__pie .ac-btn { min-height: 52px; }
 .mv-tk { list-style: none; margin: 0; padding: 0 14px; }
+
+/* ---------- Escribir a mano ---------- */
+.lado__escribir { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 68px; border: 2px solid var(--brand); border-radius: 14px; background: var(--card); color: var(--brand-ink); font: 700 21px/24px var(--font-sans); cursor: pointer; }
+.lado__escribir .ac-icon { font-size: 28px; }
+.lado__escribir:active { transform: scale(0.97); }
+@media (max-width: 900px) { .lado__escribir { min-height: 52px; } }
+.pizarra { width: min(1000px, calc(100vw - 48px)); }
+.pizarra .title { margin: 0; }
+.pizarra__lienzo { display: block; width: 100%; height: min(340px, 42vh); border: 2px dashed var(--line-strong); border-radius: 14px; touch-action: none; cursor: crosshair;
+  background: repeating-linear-gradient(to bottom, transparent 0 112px, var(--line) 112px 114px), var(--bg); }
+.pizarra__leido { display: flex; align-items: center; gap: 12px; min-height: 56px; width: 100%; }
+.pizarra__leido .mv-chip { font-size: 20px; min-height: 52px; padding: 4px 18px; }
+.pizarra__leido .mv-chip.is-on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.pizarra__texto { width: 100%; height: 88px; border: 2px solid var(--line-strong); border-radius: 14px; padding: 0 20px; font: 600 36px var(--font-sans); background: var(--bg); color: var(--ink); box-sizing: border-box; }
+.lado__acciones { flex: none; display: flex; gap: 10px; }
+.lado__acciones .lado__mic { flex: 1; min-width: 0; }
+.lado__acciones .lado__escribir { width: 92px; min-height: 96px; flex-direction: column; gap: 4px; font-size: 16px; line-height: 18px; }
+.lado__acciones .lado__escribir .ac-icon { font-size: 32px; }
+@media (max-width: 1180px) { .lado__acciones .lado__mic .mic-fab__orb { display: none; } .lado__acciones .lado__mic { justify-content: center; text-align: center; padding: 0 10px; } }
+@media (max-width: 900px) { .lado__acciones { display: contents; } .lado__acciones .lado__escribir { position: absolute; left: 16px; bottom: 16px; z-index: 15; width: 88px; min-height: 88px; box-shadow: var(--shadow-float); } }
+.lado__acciones .lado__mic { font-size: 20px; line-height: 23px; gap: 10px; padding: 0 12px; }
+.lado__acciones .lado__mic .mic-fab__orb { width: 54px; height: 54px; flex: none; }
