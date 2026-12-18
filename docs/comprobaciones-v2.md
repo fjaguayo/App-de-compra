@@ -1,6 +1,6 @@
 # Apunta v2 · Guía de comprobaciones
 
-Sirve para probar la v2 de principio a fin: guardado, comandos de voz, guía de comandos, tablet y móvil sincronizados y la vista del móvil. Se tarda unos 20 minutos. Necesitas la tablet (Lenovo), tu móvil y el ordenador.
+Sirve para probar la v2 de principio a fin: guardado, comandos de voz, guía de comandos, tablet y móvil sincronizados, la vista del móvil y el escáner. Se tarda unos 30 minutos. Necesitas la tablet (Lenovo), tu móvil y el ordenador.
 
 En la Lenovo no se instala nada ni se cambia ningún ajuste: todo se hace desde Chrome.
 
@@ -85,7 +85,23 @@ Pulsar **Dime qué falta** y decir cada frase. Debe salir lo indicado antes de a
 - [ ] **Borrar lo comprado** quita todas las tachadas.
 - [ ] El micro del móvil abre la misma ventana de voz que la tablet.
 
-## 8. Casos raros
+## 8. Escáner de códigos de barras
+
+Coge 10 envases vacíos o empezados de la cocina (leche, aceite, galletas, detergente, champú…).
+
+- [ ] En la tablet, **Escanear › Usar la cámara**. Chrome pide permiso de cámara: **Permitir**.
+- [ ] Acercar un envase con el código hacia la cámara. Suena un pitido, sale el producto en grande y «Apuntado».
+- [ ] Pasar varios seguidos sin tocar la pantalla: se apuntan todos.
+- [ ] Dejar el mismo envase delante: no se apunta dos veces seguidas.
+- [ ] Un producto básico (leche, aceite, huevos…) sale con su dibujo del catálogo; uno que no está en el catálogo (galletas, champú) sale con su nombre de Open Food Facts.
+- [ ] Si la tablet tiene linterna, sale el botón arriba a la derecha y la enciende.
+- [ ] Dejar la cámara 1 minuto sin leer nada: se apaga sola.
+- [ ] Volver a escanear un envase ya leído antes, ahora con el wifi quitado: lo reconoce igual.
+- [ ] El móvil ve lo escaneado en la lista.
+- [ ] Resultado: ___ de 10 envases leídos en menos de 3 segundos cada uno. (Objetivo: 9.)
+- [ ] Si alguno no se lee, probar con más luz, más cerca o más lejos y anotar cuál: ____________
+
+## 9. Casos raros
 
 - [ ] Quitar el wifi de la tablet un momento: el micro no funciona, pero tocar baldosas sigue apuntando. Al volver el wifi, lo apuntado llega al móvil.
 - [ ] Abrir la app en una ventana de incógnito del ordenador sin QR: crea una casa nueva vacía y no ve tu lista. (Se puede cerrar sin más.)
@@ -102,6 +118,7 @@ Pulsar **Dime qué falta** y decir cada frase. Debe salir lo indicado antes de a
 | El micro dice «Para oír hace falta internet» | Wifi de la tablet |
 | El micro dice «Falta el permiso del micrófono» | Chrome › candado junto a la dirección › Permisos › Micrófono › Permitir |
 | El móvil no ve lo de la tablet | Volver a conectar con un QR nuevo desde la tablet |
+| El escáner no lee nada | Más luz, envase a 10–20 cm, código plano y sin brillos. Si no hay manera, un lector USB (15–30 €) se enchufa a la tablet y funciona sin tocar nada |
 | La web sale vieja después de fusionar | Esperar 2 minutos y recargar; si sigue, Chrome › ⋮ › Configuración › Privacidad › Borrar datos de navegación › Archivos en caché |
 
 Resultado de la prueba: ______ de ______ casillas bien. Fecha: ____________

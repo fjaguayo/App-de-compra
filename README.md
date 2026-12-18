@@ -29,7 +29,7 @@ La guía sale de [`js/guia.js`](js/guia.js): si se añade una orden en [`js/voz.
 - **Comprar**: tipos a la izquierda, baldosas de comida, buscador. Al tocar una comida sube la ficha con -1/+1, precio por kilo en Mercadona, Hipercor y Lidl (el más barato marcado) y «Añadir a la lista». El dibujo vuela hasta «Mi lista» y sale el aviso con «Deshacer» durante 6 s.
 - **Dime qué falta** (micrófono): las órdenes de arriba. Entiende fallos de pronunciación (legía, aseite, vananas). Si el navegador no puede oír, enseña frases de ejemplo.
 - **Mi lista**: agrupada por supermercado, con cantidades, tachar y gasto aproximado.
-- **Escanear**: con la cámara si el navegador lee códigos, o «Probar sin cámara».
+- **Escanear**: cámara trasera en continuo. Suena un pitido, sale el producto y se apunta; se pueden pasar varios envases seguidos. Busca primero en los códigos ya aprendidos (compartidos con los móviles), luego en Open Food Facts, Open Beauty Facts y Open Products Facts, y lo encaja en el catálogo («Leche semidesnatada Hacendado» → Leche). Lo que no conoce se apunta igual. Linterna si la tablet la tiene, y la cámara se apaga a los 60 s sin leer. Un lector USB en modo teclado funciona en cualquier pantalla.
 - **Precios**: comparador por producto.
 - **Ajustes**: tema Noche, reducir animaciones, reposo, pantalla completa, «¿Qué puedo decir?», hoja para imprimir y «Empezar de cero».
 - **Reposo**: a los 2 minutos sin tocar sale un reloj con lo que hay en la lista.
@@ -56,7 +56,9 @@ y abrir `http://localhost:8000`. Para la voz y la cámara en la tablet tiene que
 - `js/app.js`: la lógica de la app y el guardado en la tablet.
 - `comandos.html`: hoja de comandos para imprimir.
 - `js/nube.js`: sincronización con Firestore y unión de móviles por QR.
+- `js/codigos.js`: código de barras → producto (aprendidos, Open Food Facts y parecidos).
 - `js/vendor/firebase.js`: Firebase 13.5.1 y qrcode-generator 2.0.4 empaquetados con esbuild (sin CDN).
+- `js/vendor/barcode-detector.js` y `zxing_reader.wasm`: lector de códigos incluido (barcode-detector 3.2.6 + zxing-wasm 3.1.9, MIT) para cuando Chrome no trae el suyo. Solo se descarga si hace falta.
 - `firebase/`: reglas de Firestore y pasos para el proyecto de Firebase.
 - `docs/comprobaciones-v2.md`: guía paso a paso para probar la v2, con checklist.
 - `img/`: dibujos de la plantilla (y la lejía, nueva con la misma receta).
