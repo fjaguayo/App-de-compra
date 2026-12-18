@@ -142,7 +142,7 @@
     var marca = it && !it.hecho ? '<span class="ac-food__inlist">' + cant(it.q) + ' ' + p.u + '</span>' : '';
     return '<button class="ac-food' + (animar && !quieto() ? ' entra' : '') + (marca ? ' en-lista' : '') + '" style="--i:' + i + '" data-k="' + p.k + '">' +
       '<span class="ac-food__name">' + p.n + '</span><span class="ac-food__price">desde ' + euros(minimo(p.p)) + '/' + p.u + '</span>' +
-      burbuja(p.k) + marca + '</button>';
+      burbuja(p.k) + marca + '<span class="ac-food__mas" aria-hidden="true">' + (marca ? IC.check : IC.mas) + '</span></button>';
   }
   function pintarRejilla(animar) {
     var q = Voz.sonido($('#buscar').value);
@@ -608,7 +608,7 @@
   }
   interruptor('#sw-noche', function (v) {
     if (v) document.documentElement.setAttribute('data-theme', 'dark'); else document.documentElement.removeAttribute('data-theme');
-    $('meta[name="theme-color"]').setAttribute('content', v ? '#0d2b29' : '#0b7f78');
+    $('meta[name="theme-color"]').setAttribute('content', v ? '#0b1a26' : '#0a94e0');
   });
   interruptor('#sw-quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
   interruptor('#sw-reposo', function (v) { reposoActivo = v; vigilar(); });
