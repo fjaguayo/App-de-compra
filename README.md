@@ -1,4 +1,6 @@
-# App de compra · tablet de la cocina
+# Apunta · tablet de la cocina
+
+**Apunta** es el nombre de la app. El logo (bolsa con una marca de hecho) está en `icono.svg` y sus variantes en `marca/`.
 
 Web para la tablet de la cocina: se apunta lo que falta tocando, hablando o escaneando. **La lista y los ajustes se guardan en la tablet** (siguen ahí al cerrar Chrome o apagarla). Todavía no se comparten con el móvil; eso llega con Firebase (ver [`firebase/`](firebase/README.md)). Los precios son de ejemplo.
 
