@@ -13,7 +13,7 @@
     if (!x || !x.k || !x.n) return null;
     var tipo = TIPOS.filter(function (t) { return t.id === x.c && t.id !== 'todo'; })[0] || TIPOS.filter(function (t) { return t.id === 'despensa'; })[0];
     var o = {};
-    ['k', 'n', 'c', 't', 'u', 'p', 'foto', 'codigo', 'a', 'propio'].forEach(function (c) { if (x[c] != null) o[c] = x[c]; });
+    ['k', 'n', 'c', 't', 'u', 'p', 'foto', 'codigo', 'a', 'propio', 'ok'].forEach(function (c) { if (x[c] != null) o[c] = x[c]; });
     o.c = tipo.id; o.t = tipo.tint; o.u = o.u || 'ud'; o.propio = true;
     o.p = Array.isArray(o.p) && o.p.length === TIENDAS.length ? o.p : TIENDAS.map(function () { return null; });
     o.a = Array.isArray(o.a) ? o.a : [];
@@ -53,15 +53,64 @@
       if (!cambio) return;
       guardarProductosLocal();
       Voz.reindexar();
+      Precios.aplicar();
       refrescar();
     }
   };
+  /* ---------- Precios reales (de los tickets) ----------
+     hogares/{id}/precios/{producto} = { p: [Mercadona, Hipercor, Lidl], f: [fechas] }.
+     Sustituyen a los precios de ejemplo de esa tienda. */
+  var Precios = (function () {
+    var CLAVE = 'apunta.precios';
+    var reales = {};
+    try { reales = JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch (e) { reales = {}; }
+    function aplicar() {
+      Object.keys(reales).forEach(function (k) {
+        var prod = POR_K[k], r = reales[k];
+        if (!prod || !r || !Array.isArray(r.p)) return;
+        r.p.forEach(function (v, i) { if (typeof v === 'number' && v > 0 && i < TIENDAS.length) prod.p[i] = v; });
+      });
+    }
+    function guardarLocal() { try { localStorage.setItem(CLAVE, JSON.stringify(reales)); } catch (e) {} }
+    function poner(k, tienda, valor, fecha) {
+      var r = reales[k] || (reales[k] = { p: TIENDAS.map(function () { return null; }), f: TIENDAS.map(function () { return null; }) });
+      if ((r.f[tienda] || 0) > fecha) return;   /* ya había uno más reciente */
+      r.p[tienda] = Math.round(valor * 100) / 100;
+      r.f[tienda] = fecha;
+      guardarLocal();
+      aplicar();
+      if (Nube.guardarDoc) Nube.guardarDoc('precios', k, { p: r.p, f: r.f }, true);
+    }
+    function mezclar(lista) {
+      (lista || []).forEach(function (x) {
+        if (!x.id || !Array.isArray(x.p)) return;
+        var r = reales[x.id] || (reales[x.id] = { p: TIENDAS.map(function () { return null; }), f: TIENDAS.map(function () { return null; }) });
+        x.p.forEach(function (v, i) {
+          var f = (x.f || [])[i] || 0;
+          if (typeof v === 'number' && f >= (r.f[i] || 0)) { r.p[i] = v; r.f[i] = f; }
+        });
+      });
+      guardarLocal();
+      aplicar();
+    }
+    function recientes(n) {
+      var l = [];
+      Object.keys(reales).forEach(function (k) {
+        if (!POR_K[k]) return;
+        reales[k].p.forEach(function (v, i) { if (typeof v === 'number') l.push({ k: k, s: i, v: v, f: reales[k].f[i] || 0 }); });
+      });
+      return l.sort(function (a, b) { return b.f - a.f; }).slice(0, n || 20);
+    }
+    return { aplicar: aplicar, poner: poner, mezclar: mezclar, recientes: recientes };
+  })();
+
   /* Productos añadidos en otras sesiones */
   (function () {
     try {
       (JSON.parse(localStorage.getItem('apunta.productos') || '[]') || []).forEach(function (x) { var o = normalizarProducto(x); if (o) meterEnCatalogo(o); });
       Voz.reindexar();
     } catch (e) {}
+    Precios.aplicar();
   })();
 
   var IC = {
@@ -91,7 +140,7 @@
 
   /* ---------- Estado ---------- */
   var estado, ultimos = null;
-  var ajustes = { noche: false, quieto: false, reposo: true };
+  var ajustes = { noche: false, quieto: false, reposo: true, pronto: true };
   function estadoInicial() {
     return {
       lista: [],
@@ -127,11 +176,87 @@
   /* Pide al navegador que no borre estos datos aunque falte espacio */
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 
+  /* ---------- Lo que se acaba ----------
+     Cada vez que un producto se apunta (porque se ha acabado) se guarda la fecha en
+     hogares/{id}/historial/{producto}. Con 3 ciclos o más se calcula cada cuánto suele
+     hacer falta (media ponderada: pesan más los últimos) y se avisa cuando toca:
+     en el móvil, «Puede que falte pronto»; en la tablet, como mucho una pregunta al día.
+     Nunca se apunta nada solo. */
+  var DIA = 86400000;
+  var Pronto = (function () {
+    var CLAVE = 'apunta.historial';
+    var hist = {};
+    try { hist = JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch (e) { hist = {}; }
+    function guardarLocal() { try { localStorage.setItem(CLAVE, JSON.stringify(hist)); } catch (e) {} }
+    function apuntado(k, cuando) {
+      var ahora = cuando || Date.now();
+      var h = hist[k] || (hist[k] = { f: [] });
+      var ult = h.f.length ? h.f[h.f.length - 1] : 0;
+      if (ahora - ult < 2 * DIA) return;   /* apuntado y quitado varias veces el mismo día: cuenta una */
+      h.f = h.f.concat([ahora]).slice(-12);
+      delete h.pos;
+      guardarLocal();
+      if (Nube.guardarDoc) Nube.guardarDoc('historial', k, { f: h.f, pos: 0 }, true);
+    }
+    function mezclar(lista) {
+      (lista || []).forEach(function (x) {
+        if (!x.id || !Array.isArray(x.f)) return;
+        var mio = hist[x.id] || { f: [] };
+        var todas = mio.f.concat(x.f).filter(function (v) { return typeof v === 'number'; }).sort(function (a, b) { return a - b; });
+        var f = [];
+        todas.forEach(function (v) { if (!f.length || v - f[f.length - 1] >= 2 * DIA) f.push(v); });
+        hist[x.id] = { f: f.slice(-12), pos: Math.max(mio.pos || 0, x.pos || 0) || undefined };
+      });
+      guardarLocal();
+    }
+    /* Cada cuánto hace falta, o null si aún no hay datos suficientes */
+    function ciclo(k) {
+      var h = hist[k];
+      if (!h || h.f.length < 4) return null;
+      var d = [], peso = 0, suma = 0;
+      for (var i = 1; i < h.f.length; i++) d.push(h.f[i] - h.f[i - 1]);
+      d.forEach(function (x, n) { var w = n + 1; suma += x * w; peso += w; });
+      var media = suma / peso;
+      return { media: media, proximo: h.f[h.f.length - 1] + media };
+    }
+    /* Productos que probablemente falten ya o muy pronto, y que no están en la lista */
+    function candidatos() {
+      var ahora = Date.now();
+      return Object.keys(hist).filter(function (k) {
+        if (!POR_K[k]) return false;
+        var it = enLista(k);
+        if (it && !it.hecho) return false;
+        if (hist[k].pos && hist[k].pos > ahora) return false;
+        var c = ciclo(k);
+        if (!c) return false;
+        return ahora >= c.proximo - Math.min(2 * DIA, c.media * 0.15) && ahora < c.proximo + 3 * c.media;
+      }).sort(function (a, b) { return ciclo(a).proximo - ciclo(b).proximo; });
+    }
+    /* «Aún queda»: no vuelve a preguntar hasta dentro de un tercio del ciclo (mínimo un día) */
+    function aplazar(k) {
+      var c = ciclo(k);
+      var h = hist[k] || (hist[k] = { f: [] });
+      h.pos = Date.now() + Math.max(DIA, c ? c.media / 3 : DIA);
+      guardarLocal();
+      if (Nube.guardarDoc) Nube.guardarDoc('historial', k, { pos: h.pos }, true);
+    }
+    function textoCiclo(k) {
+      var c = ciclo(k);
+      if (!c) return '';
+      var dias = Math.round(c.media / DIA);
+      return dias <= 1 ? 'Suele hacer falta cada día' : dias < 14 ? 'Suele hacer falta cada ' + dias + ' días'
+        : 'Suele hacer falta cada ' + Math.round(dias / 7) + ' semanas';
+    }
+    return { apuntado: apuntado, mezclar: mezclar, ciclo: ciclo, candidatos: candidatos, aplazar: aplazar, textoCiclo: textoCiclo, hist: function () { return hist; } };
+  })();
+  window.Pronto = Pronto;
+
   function enLista(k) { return estado.lista.filter(function (i) { return i.k === k; })[0]; }
   function pendientes() { return estado.lista.filter(function (i) { return !i.hecho; }); }
 
   function apuntar(k, q, s) {
     var ya = enLista(k);
+    if (!ya || ya.hecho) Pronto.apuntado(k);
     if (ya) { ya.q += q; ya.s = s; ya.hecho = false; return { item: ya, nuevo: false, q: q }; }
     var it = { id: nuevoId(), k: k, q: q, s: s, hecho: false, t: Date.now() };
     estado.lista.push(it);
@@ -449,7 +574,7 @@
       return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
         '<button class="check-btn" aria-label="Ya no hace falta"><span class="ac-check-round">' + IC.check + '</span></button>' +
         burbujaLibre(i.libre, 'ac-bubble--lg') +
-        '<div class="ac-li__main"><span class="ac-li__name">' + esc(i.libre) + '</span><span class="ac-li__meta">Dicho por voz · Javier le pondrá producto</span></div></li>';
+        '<div class="ac-li__main"><span class="ac-li__name">' + esc(i.libre) + '</span><span class="ac-li__meta">Apuntado tal cual</span></div></li>';
     }
     var p = POR_K[i.k];
     return '<li class="ac-li" data-id="' + i.id + '" aria-checked="' + i.hecho + '">' +
@@ -688,6 +813,151 @@
       b.addEventListener('click', function () { abrirVoz(GUIA[+b.dataset.g].ejemplos[+b.dataset.e]); });
     });
   }
+  /* ---------- Escribir a mano ----------
+     Pizarra donde se escribe con el dedo. Quién lee la letra, por orden:
+     1. La app de la tablet (modo quiosco), con ML Kit de Google: gratis y sin internet.
+     2. El lector de escritura del navegador, si lo tiene en español (hoy solo en ChromeOS).
+     3. Si no hay ninguno, un cuadro de texto grande: el teclado del sistema (Gboard)
+        tiene su propio modo de escritura a mano.
+     Lo que se lee pasa por el mismo intérprete que la voz («tomate y legia» → Tomate, Lejía). */
+  var Escritura = (function () {
+    var pendientes = {}, nId = 0;
+    window.ApuntaNativoRespuesta = function (id, json) {
+      var cb = pendientes[id];
+      delete pendientes[id];
+      if (!cb) return;
+      try { cb(JSON.parse(json) || []); } catch (e) { cb([]); }
+    };
+    function nativo() {
+      try { return !!(window.ApuntaNativo && ApuntaNativo.escrituraDisponible && ApuntaNativo.escrituraDisponible()); } catch (e) { return false; }
+    }
+    var web = null;
+    var webListo = (navigator.queryHandwritingRecognizer
+      ? navigator.queryHandwritingRecognizer({ languages: ['es'] }).then(function (r) { return !!r; }).catch(function () { return false; })
+      : Promise.resolve(false));
+    function modo() { return nativo() ? Promise.resolve('nativo') : webListo.then(function (ok) { return ok ? 'web' : 'texto'; }); }
+    /* trazos: [[{x,y,t}, ...], ...] -> promesa con hasta 3 candidatos */
+    function leer(trazos, m) {
+      if (m === 'nativo') {
+        return new Promise(function (ok) {
+          var id = 'e' + (++nId);
+          pendientes[id] = ok;
+          setTimeout(function () { if (pendientes[id]) { delete pendientes[id]; ok([]); } }, 8000);
+          try { ApuntaNativo.reconocerEscritura(id, JSON.stringify(trazos)); } catch (e) { delete pendientes[id]; ok([]); }
+        });
+      }
+      if (m === 'web') {
+        return (web ? Promise.resolve(web) : navigator.createHandwritingRecognizer({ languages: ['es'] }).then(function (r) { web = r; return r; }))
+          .then(function (rec) {
+            var dib = rec.startDrawing({ recognitionType: 'text', inputType: 'touch', alternatives: 3 });
+            trazos.forEach(function (tr) {
+              var st = new HandwritingStroke();
+              tr.forEach(function (pt) { st.addPoint({ x: pt.x, y: pt.y, t: pt.t }); });
+              dib.addStroke(st);
+            });
+            return dib.getPrediction().then(function (pr) { dib.clear(); return (pr || []).map(function (x) { return x.text; }); });
+          }).catch(function () { return []; });
+      }
+      return Promise.resolve([]);
+    }
+    return { modo: modo, leer: leer };
+  })();
+
+  function abrirEscribir() {
+    var t = $('#avisos .ac-toast'); if (t) t.remove();
+    Escritura.modo().then(function (m) {
+      var conLienzo = m !== 'texto';
+      $('#capa').innerHTML =
+        '<div class="ac-scrim ac-scrim--center"><div class="voz pizarra" role="dialog" aria-modal="true" aria-label="Escribe lo que falta">' +
+        '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+        '<h2 class="title">Escribe lo que falta</h2>' +
+        (conLienzo
+          ? '<p class="voz__texto">Con el dedo, en grande. Por ejemplo: «tomate, leche».</p>' +
+            '<canvas class="pizarra__lienzo" id="pz-lienzo" aria-label="Pizarra para escribir"></canvas>' +
+            '<div class="pizarra__leido"><span class="caption ac-muted">Leo:</span><div class="mv-chips" id="pz-cand"><span class="ac-muted">…</span></div></div>'
+          : '<p class="voz__texto">Escribe aquí. Si el teclado tiene el lápiz, también puedes escribir con el dedo.</p>' +
+            '<input class="pizarra__texto" id="pz-texto" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Tomate, leche…">') +
+        '<div class="voz__pie"><button class="ac-btn ac-btn--neutral ac-btn--xl" id="pz-borrar">Borrar</button>' +
+        '<button class="ac-btn ac-btn--primary ac-btn--xl" id="pz-ok">' + IC.check + '<span>Listo</span></button></div>' +
+        '</div></div>';
+      var capa = $('#capa .ac-scrim');
+      $('.voz__cerrar', capa).addEventListener('click', function () { cerrarCapa(); });
+      var elegido = '';
+      function terminar() {
+        var txt = conLienzo ? elegido : $('#pz-texto').value.trim();
+        if (!txt) return;
+        $('#capa').innerHTML = '';
+        abrirVoz(txt);
+      }
+      $('#pz-ok').addEventListener('click', terminar);
+      if (!conLienzo) {
+        var inp = $('#pz-texto');
+        setTimeout(function () { inp.focus(); }, 50);
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') terminar(); });
+        $('#pz-borrar').addEventListener('click', function () { inp.value = ''; inp.focus(); });
+        return;
+      }
+      var cv = $('#pz-lienzo'), g = cv.getContext('2d');
+      var dpr = window.devicePixelRatio || 1;
+      var r = cv.getBoundingClientRect();
+      cv.width = r.width * dpr; cv.height = r.height * dpr;
+      g.scale(dpr, dpr);
+      g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
+      g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink') || '#111';
+      var trazos = [], actual = null, t0 = 0, tLeer = null;
+      function punto(e) { var b = cv.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top, t: Date.now() - t0 }; }
+      cv.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        cv.setPointerCapture(e.pointerId);
+        if (!t0) t0 = Date.now();
+        clearTimeout(tLeer);
+        actual = [punto(e)];
+        trazos.push(actual);
+        g.beginPath(); g.moveTo(actual[0].x, actual[0].y); g.lineTo(actual[0].x + 0.1, actual[0].y); g.stroke();
+      });
+      cv.addEventListener('pointermove', function (e) {
+        if (!actual) return;
+        var p = punto(e), u = actual[actual.length - 1];
+        actual.push(p);
+        g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(p.x, p.y); g.stroke();
+      });
+      function soltar() {
+        if (!actual) return;
+        actual = null;
+        clearTimeout(tLeer);
+        tLeer = setTimeout(leer, 700);
+      }
+      cv.addEventListener('pointerup', soltar);
+      cv.addEventListener('pointercancel', soltar);
+      function pintarCand(cands) {
+        var C = $('#pz-cand');
+        if (!C) return;
+        elegido = cands[0] || '';
+        C.innerHTML = cands.length ? cands.map(function (c, i) { return '<button class="mv-chip' + (i === 0 ? ' is-on' : '') + '" data-i="' + i + '"><span>' + esc(c) + '</span></button>'; }).join('')
+          : '<span class="ac-muted">…</span>';
+        $$('button', C).forEach(function (b) {
+          b.addEventListener('click', function () {
+            elegido = cands[+b.dataset.i];
+            $$('button', C).forEach(function (x) { x.classList.toggle('is-on', x === b); });
+          });
+        });
+      }
+      function leer() {
+        if (!trazos.length) return;
+        Escritura.leer(trazos, m).then(function (c) {
+          pintarCand(c.filter(function (x, i, a) { return x && a.indexOf(x) === i; }).slice(0, 3));
+        });
+      }
+      $('#pz-borrar').addEventListener('click', function () {
+        trazos = []; t0 = 0; clearTimeout(tLeer);
+        g.clearRect(0, 0, cv.width, cv.height);
+        pintarCand([]);
+      });
+    });
+  }
+  $('#escribir-lado').addEventListener('click', abrirEscribir);
+  window.abrirEscribir = abrirEscribir;
+
   $('#mic').addEventListener('click', function () { abrirVoz(); });
   $('#mic-lado').addEventListener('click', function () { abrirVoz(); });
 
@@ -925,6 +1195,7 @@
   });
   interruptor('#sw-quieto', 'quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
   interruptor('#sw-reposo', 'reposo', function (v) { reposoActivo = v; vigilar(); });
+  interruptor('#sw-pronto', 'pronto', function () { pintarMovil(); });
   $('#btn-guia').addEventListener('click', abrirGuia);
   $('#btn-completa').addEventListener('click', function () {
     var d = document.documentElement;
@@ -989,6 +1260,14 @@
     alEstado: pintarNube,
     alCodigos: function (m) { Codigos.mezclar(m); },
     alProductos: function (lista) { Catalogo.mezclar(lista); },
+    alAlias: function (lista) { Voz.mezclarAlias(lista); },
+    alHistorial: function (lista) { Pronto.mezclar(lista); pintarMovil(); },
+    alPrecios: function (lista) {
+      Precios.mezclar(lista);
+      if (estado.pagina === 'precios') pintarPrecios();
+      if (estado.pagina === 'comprar') pintarRejilla(false);
+      pintarPreciosMovil();
+    },
     alUnirse: function () {
       estado.lista = [];
       ultimos = null;
@@ -1001,12 +1280,321 @@
     }
   });
 
+  /* ---------- Tablet: «¿Queda leche?» (como mucho una vez al día) ---------- */
+  function hoyTexto() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function tocaPreguntar() {
+    if (!ajustes.pronto || esMovil() || estado.pagina !== 'comprar') return null;
+    if ($('#capa').firstChild || !$('#reposo').hidden) return null;
+    var h = new Date().getHours();
+    if (h < 9 || h >= 21) return null;
+    if (localStorage.getItem('apunta.pregunta') === hoyTexto()) return null;
+    return Pronto.candidatos()[0] || null;
+  }
+  function preguntarSiQueda(k) {
+    var p = POR_K[k];
+    localStorage.setItem('apunta.pregunta', hoyTexto());
+    $('#capa').innerHTML =
+      '<div class="ac-scrim ac-scrim--center"><div class="voz queda" role="dialog" aria-modal="true" aria-label="¿Queda ' + esc(p.n) + '?">' +
+      '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+      burbuja(k, 'ac-bubble--lg queda__dibujo') +
+      '<h2 class="queda__t">¿Queda ' + esc(p.n.toLowerCase()) + '?</h2>' +
+      '<p class="voz__texto">' + esc(Pronto.textoCiclo(k)) + ' y ya toca.</p>' +
+      '<div class="queda__pie"><button class="ac-btn ac-btn--tonal ac-btn--lg" data-a="queda">Sí, queda</button>' +
+      '<button class="ac-btn ac-btn--primary ac-btn--lg" data-a="apuntar">No, apúntalo</button></div></div></div>';
+    var capa = $('#capa .ac-scrim');
+    function cerrar() { cerrarCapa(); }
+    $('.voz__cerrar', capa).addEventListener('click', cerrar);
+    capa.addEventListener('click', function (e) { if (e.target === capa) cerrar(); });
+    $('[data-a="queda"]', capa).addEventListener('click', function () { Pronto.aplazar(k); cerrar(); });
+    $('[data-a="apuntar"]', capa).addEventListener('click', function () {
+      var c = apuntar(k, 1, masBarata(p.p));
+      refrescar();
+      cerrarCapa(function () { aviso('<span>' + esc(p.n) + ' a la lista</span>', [c]); });
+    });
+  }
+  function mirarSiPreguntar() { var k = tocaPreguntar(); if (k) preguntarSiQueda(k); }
+  setTimeout(mirarSiPreguntar, 20000);
+  setInterval(mirarSiPreguntar, 20 * 60000);
+  window.preguntarSiQueda = mirarSiPreguntar;
+
+  /* ---------- Bandeja del móvil: lo que hay que revisar ----------
+     - Lo que se apuntó tal cual porque no se entendió («Legia», «Lo de la tos»...).
+       Al decir qué producto es, la app aprende la palabra para la próxima vez.
+     - Los códigos escaneados que nadie conoce: al decir qué son, se aprende el código.
+     - Las baldosas nuevas que se crearon solas al escanear: nombre y sección. */
+  var RE_CODIGO = /\((\d{6,14})\)$/;
+  function dudas() { return estado.lista.filter(function (i) { return i.libre && !i.ok; }); }
+  function nuevosSinRevisar() { return PRODUCTOS.filter(function (p) { return p.propio && !p.ok && p.codigo; }); }
+  function cuantasRevisar() { return dudas().length + nuevosSinRevisar().length; }
+  function opcionesTipo(sel) {
+    return TIPOS.filter(function (t) { return t.id !== 'todo'; }).map(function (t) {
+      return '<option value="' + t.id + '"' + (t.id === sel ? ' selected' : '') + '>' + esc(t.nombre) + '</option>';
+    }).join('');
+  }
+  function chipProducto(k) {
+    return '<button class="mv-chip" data-k="' + esc(k) + '">' + burbuja(k, 'ac-bubble--sm') + '<span>' + esc(POR_K[k].n) + '</span></button>';
+  }
+  function nuevoK() {
+    var r = new Uint32Array(2);
+    crypto.getRandomValues(r);
+    return 'p' + r[0].toString(36) + r[1].toString(36).slice(0, 3);
+  }
+  /* Convierte lo apuntado tal cual en un producto del catálogo, y aprende */
+  function resolverDuda(item, k) {
+    var p = POR_K[k];
+    if (!p) return;
+    var texto = item.libre, m = RE_CODIGO.exec(texto);
+    if (m) Codigos.aprender(m[1], { k: k });
+    else {
+      var a = Voz.aprender(texto, k);
+      if (a && Nube.guardarDoc) Nube.guardarDoc('alias', a.id, a.datos);
+    }
+    var otro = estado.lista.filter(function (i) { return i !== item && i.k === k && !i.hecho; })[0];
+    if (otro) { otro.q += item.q || 1; quitar(item); }
+    else {
+      delete item.libre;
+      delete item.ok;
+      item.k = k;
+      item.q = item.q || 1;
+      item.s = masBarata(p.p);
+      if (!item.hecho) Pronto.apuntado(k, item.t);
+    }
+    ultimos = null;
+    refrescar();
+    aviso('<span>' + (m ? 'Código aprendido: ' : 'Aprendido: «' + esc(texto) + '» es ') + esc(p.n) + '</span>');
+  }
+  function tarjetaDuda(i) {
+    var m = RE_CODIGO.exec(i.libre);
+    var pregunta = m
+      ? 'Se escaneó un código que nadie conoce <small>(' + esc(m[1]) + ')</small>. ¿Qué es?'
+      : 'Se apuntó <b>«' + esc(i.libre) + '»</b>. ¿Qué producto es?';
+    var sug = m ? [] : Voz.parecidos(i.libre, 4);
+    return '<article class="mv-duda" data-id="' + esc(i.id) + '">' +
+      '<p class="mv-duda__q">' + pregunta + '</p>' +
+      (sug.length ? '<div class="mv-chips">' + sug.map(chipProducto).join('') + '</div>' : '') +
+      '<input class="mv-buscar" type="search" placeholder="Buscar en el catálogo…" aria-label="Buscar en el catálogo">' +
+      '<div class="mv-chips mv-res"></div>' +
+      '<div class="mv-nuevo" hidden><input class="mv-nuevo__n" type="text" value="' + esc(m ? '' : i.libre) + '" placeholder="Nombre" aria-label="Nombre del producto">' +
+      '<select class="mv-nuevo__c" aria-label="Sección">' + opcionesTipo('despensa') + '</select>' +
+      '<button class="ac-btn ac-btn--primary mv-nuevo__ok">Crear y apuntar</button></div>' +
+      '<div class="mv-duda__pie"><button class="ac-btn ac-btn--text" data-a="nuevo">Es un producto nuevo</button>' +
+      '<button class="ac-btn ac-btn--text" data-a="dejar">Dejar como está</button></div></article>';
+  }
+  function tarjetaNuevo(p) {
+    return '<article class="mv-duda" data-k="' + esc(p.k) + '">' +
+      '<p class="mv-duda__q">Se escaneó y se añadió al catálogo. ¿Está bien?</p>' +
+      '<div class="mv-prod">' + burbuja(p.k, 'ac-bubble--lg') +
+      '<div class="mv-prod__campos"><input class="mv-prod__n" type="text" value="' + esc(p.n) + '" aria-label="Nombre">' +
+      '<select class="mv-prod__c" aria-label="Sección">' + opcionesTipo(p.c) + '</select></div></div>' +
+      '<div class="mv-duda__pie"><button class="ac-btn ac-btn--primary" data-a="bien">Está bien</button></div></article>';
+  }
+  function pintarRevisar() {
+    var P = $('#mv-p-revisar');
+    var ds = dudas(), ns = nuevosSinRevisar();
+    var n = ds.length + ns.length;
+    var b = $('#mv-nrev');
+    b.textContent = n; b.hidden = !n;
+    if (P.hidden) return;
+    if (P.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') { P.dataset.pendiente = '1'; return; }
+    delete P.dataset.pendiente;
+    P.innerHTML = n
+      ? '<p class="mv-ayuda">Lo que la tablet no entendió o se escaneó nuevo. Al corregirlo, aprende la palabra para la próxima vez.</p>' +
+        ds.map(tarjetaDuda).join('') + ns.map(tarjetaNuevo).join('')
+      : '<p class="mv-vacio mv-vacio--centro">Todo en orden. Aquí saldrá lo que la tablet no entienda y lo nuevo que se escanee.</p>';
+    $$('.mv-duda[data-id]', P).forEach(function (card) {
+      var it = porId(card.dataset.id);
+      if (!it) return;
+      function elegir(e) {
+        var b = e.target.closest('[data-k]');
+        if (b) resolverDuda(it, b.dataset.k);
+      }
+      $$('.mv-chips', card).forEach(function (c) { c.addEventListener('click', elegir); });
+      var inp = $('.mv-buscar', card), res = $('.mv-res', card);
+      inp.addEventListener('input', function () {
+        var q = inp.value.trim();
+        if (!q) { res.innerHTML = ''; return; }
+        var pl = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        var directos = PRODUCTOS.filter(function (p) {
+          return p.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(pl) !== -1;
+        }).map(function (p) { return p.k; });
+        var ks = directos.concat(Voz.parecidos(q, 6).filter(function (k) { return directos.indexOf(k) === -1; })).slice(0, 6);
+        res.innerHTML = ks.map(chipProducto).join('') || '<span class="mv-ayuda">No hay nada parecido. Prueba «Es un producto nuevo».</span>';
+      });
+      inp.addEventListener('blur', function () { setTimeout(function () { if (P.dataset.pendiente && !P.contains(document.activeElement)) pintarRevisar(); }, 300); });
+      $('[data-a="nuevo"]', card).addEventListener('click', function () {
+        var f = $('.mv-nuevo', card);
+        f.hidden = !f.hidden;
+        if (!f.hidden) $('.mv-nuevo__n', f).focus();
+      });
+      $('.mv-nuevo__ok', card).addEventListener('click', function () {
+        var nombre = $('.mv-nuevo__n', card).value.trim();
+        if (!nombre) { $('.mv-nuevo__n', card).focus(); return; }
+        nombre = nombre.charAt(0).toUpperCase() + nombre.slice(1);
+        var m = RE_CODIGO.exec(it.libre);
+        var k = Catalogo.anadir({ k: nuevoK(), n: nombre, c: $('.mv-nuevo__c', card).value, u: 'ud', ok: true, codigo: m ? m[1] : null });
+        if (k) { document.activeElement.blur(); resolverDuda(it, k); }
+      });
+      $('[data-a="dejar"]', card).addEventListener('click', function () {
+        it.ok = true;
+        refrescar();
+      });
+    });
+    $$('.mv-duda[data-k]', P).forEach(function (card) {
+      var p = POR_K[card.dataset.k];
+      $('[data-a="bien"]', card).addEventListener('click', function () {
+        var n = $('.mv-prod__n', card).value.trim() || p.n;
+        var o = {};
+        Object.keys(p).forEach(function (c) { o[c] = p[c]; });
+        o.n = n.charAt(0).toUpperCase() + n.slice(1);
+        o.c = $('.mv-prod__c', card).value;
+        o.ok = true;
+        document.activeElement.blur();
+        Catalogo.anadir(o);
+        refrescar();
+        aviso('<span>' + esc(o.n) + ' guardado en ' + esc(TIPOS.filter(function (t) { return t.id === o.c; })[0].nombre) + '</span>');
+      });
+    });
+  }
+
+  /* ---------- Móvil: precios con la foto del ticket ---------- */
+  var ticketActual = null;
+  function precioParaProducto(c, k) {
+    var prod = POR_K[k];
+    var cont = Ticket.contenido(c.texto);
+    if (prod.u === 'kg') {
+      if (c.porKg) return c.precio;
+      if (cont && cont.kg) return c.precio / cont.kg;
+    }
+    if (/^l$/i.test(prod.u) && cont && cont.l) return c.precio / cont.l;
+    return c.precio;
+  }
+  function productoDeTicket(texto) {
+    var k = Voz.deTicket(texto);
+    if (k && POR_K[k]) return { k: k, seguro: true };
+    k = Codigos.deCatalogo(texto);
+    if (k) return { k: k, seguro: true };
+    var p = Voz.parecidos(texto, 1);
+    return p.length ? { k: p[0], seguro: false } : { k: null, seguro: false };
+  }
+  function pintarPreciosMovil() {
+    var P = $('#mv-p-precios');
+    if (!P || P.hidden || ticketActual) return;
+    var rec = Precios.recientes(25);
+    P.innerHTML = '<div class="mv-ticket">' +
+      '<p class="mv-ayuda">Haz una foto al ticket, recto y con buena luz. Se lee aquí mismo, en el móvil, y los precios quedan guardados para toda la casa.</p>' +
+      '<div class="mv-ticket__botones"><label class="ac-btn ac-btn--primary">Hacer foto al ticket<input type="file" accept="image/*" capture="environment" hidden></label>' +
+      '<label class="ac-btn ac-btn--tonal">Elegir foto de la galería<input type="file" accept="image/*" hidden></label></div>' +
+      '<div class="mv-progreso" id="mv-progreso" hidden><div class="mv-progreso__barra"><span></span></div><p></p></div></div>' +
+      (rec.length ? '<div class="mv-sep"><span>Últimos precios</span></div><ul class="mv-lista">' + rec.map(function (r) {
+        var prod = POR_K[r.k];
+        return '<li class="mv-fila">' + burbuja(r.k, 'ac-bubble--sm') + '<span class="mv-nombre">' + esc(prod.n) +
+          '<small>' + esc(TIENDAS[r.s].nombre) + (r.f ? ' · ' + new Date(r.f).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) : '') + '</small></span>' +
+          '<b class="mv-precio">' + euros(r.v) + (prod.u !== 'ud' ? '<small>/' + esc(prod.u) + '</small>' : '') + '</b></li>';
+      }).join('') + '</ul>' : '<p class="mv-vacio mv-vacio--centro">Aún no hay precios de tickets. Los de la tablet son de ejemplo hasta que leas el primero.</p>');
+    $$('input[type=file]', P).forEach(function (inp) {
+      inp.addEventListener('change', function () { if (inp.files && inp.files[0]) leerTicket(inp.files[0]); });
+    });
+  }
+  function leerTicket(fichero) {
+    var pr = $('#mv-progreso');
+    pr.hidden = false;
+    $$('.mv-ticket__botones label', $('#mv-p-precios')).forEach(function (l) { l.classList.add('is-disabled'); });
+    function progreso(f, txt) {
+      $('span', pr).style.width = Math.round(f * 100) + '%';
+      $('p', pr).textContent = txt;
+    }
+    Ticket.leer(fichero, progreso).then(function (r) {
+      if (!r.cosas.length) throw new Error('nada');
+      ticketActual = r;
+      r.cosas.forEach(function (c) {
+        var m = productoDeTicket(c.texto);
+        c.k = m.k; c.seguro = m.seguro; c.usar = !!(m.k && m.seguro);
+      });
+      pintarRevisionTicket();
+    }).catch(function (e) {
+      progreso(0, '');
+      pr.hidden = true;
+      $$('.mv-ticket__botones label', $('#mv-p-precios')).forEach(function (l) { l.classList.remove('is-disabled'); });
+      aviso('<span>' + (e && e.message === 'nada' ? 'No he encontrado precios en la foto. Prueba con más luz y el ticket recto.' : 'No se ha podido leer el ticket. ¿Hay internet la primera vez?') + '</span>');
+    });
+  }
+  function pintarRevisionTicket() {
+    var r = ticketActual, P = $('#mv-p-precios');
+    var opcionesTienda = TIENDAS.map(function (t, i) { return '<option value="' + i + '"' + (r.tienda === i ? ' selected' : '') + '>' + esc(t.nombre) + '</option>'; }).join('');
+    P.innerHTML = '<div class="mv-ticket">' +
+      '<p class="mv-duda__q">He leído ' + r.cosas.length + (r.cosas.length === 1 ? ' línea' : ' líneas') + '. Revisa y guarda.</p>' +
+      '<label class="mv-campo"><span>Supermercado</span><select id="tk-tienda">' + (r.tienda === null ? '<option value="">Elige…</option>' : '') + opcionesTienda + '</select></label>' +
+      '</div><ul class="mv-tk">' + r.cosas.map(function (c, n) {
+        var prod = c.k ? POR_K[c.k] : null;
+        var v = prod ? precioParaProducto(c, c.k) : c.precio;
+        return '<li class="mv-tk__fila" data-n="' + n + '">' +
+          '<label class="mv-tk__usar"><input type="checkbox"' + (c.usar ? ' checked' : '') + ' aria-label="Usar esta línea"></label>' +
+          '<div class="mv-tk__main"><small class="mv-tk__txt">' + esc(c.texto) + '</small>' +
+          '<button class="mv-chip mv-tk__prod">' + (prod ? burbuja(c.k, 'ac-bubble--sm') + '<span>' + esc(prod.n) + (c.seguro ? '' : ' ?') + '</span>' : '<span>Elegir producto…</span>') + '</button>' +
+          '<div class="mv-tk__buscar" hidden><input class="mv-buscar" type="search" placeholder="Buscar en el catálogo…"><div class="mv-chips mv-res"></div></div></div>' +
+          '<label class="mv-tk__precio"><input type="text" inputmode="decimal" value="' + (v != null ? (Math.round(v * 100) / 100).toFixed(2).replace('.', ',') : '') + '" aria-label="Precio"><small>' + (prod && prod.u !== 'ud' ? '€/' + esc(prod.u) : '€') + '</small></label></li>';
+      }).join('') + '</ul>' +
+      '<div class="mv-ticket mv-ticket__pie"><button class="ac-btn ac-btn--text" id="tk-cancelar">Descartar</button><button class="ac-btn ac-btn--primary" id="tk-guardar">Guardar precios</button></div>';
+    function contar() {
+      var n = $$('.mv-tk__usar input:checked', P).length;
+      $('#tk-guardar').textContent = n ? 'Guardar ' + n + (n === 1 ? ' precio' : ' precios') : 'Guardar precios';
+      $('#tk-guardar').disabled = !n;
+    }
+    contar();
+    $$('.mv-tk__fila', P).forEach(function (li) {
+      var c = r.cosas[+li.dataset.n];
+      $('.mv-tk__usar input', li).addEventListener('change', function (e) { c.usar = e.target.checked; contar(); });
+      $('.mv-tk__precio input', li).addEventListener('input', function (e) {
+        var v = parseFloat(e.target.value.replace(',', '.'));
+        c.manual = isNaN(v) ? null : v;
+      });
+      $('.mv-tk__prod', li).addEventListener('click', function () {
+        var b = $('.mv-tk__buscar', li);
+        b.hidden = !b.hidden;
+        if (!b.hidden) $('input', b).focus();
+      });
+      var inp = $('.mv-tk__buscar input', li), res = $('.mv-tk__buscar .mv-res', li);
+      inp.addEventListener('input', function () {
+        var q = inp.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        if (!q) { res.innerHTML = ''; return; }
+        var ks = PRODUCTOS.filter(function (p) { return p.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').indexOf(q) !== -1; }).map(function (p) { return p.k; });
+        ks = ks.concat(Voz.parecidos(q, 6).filter(function (k) { return ks.indexOf(k) === -1; })).slice(0, 6);
+        res.innerHTML = ks.map(chipProducto).join('');
+      });
+      res.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-k]');
+        if (!b) return;
+        c.k = b.dataset.k; c.seguro = true; c.usar = true; c.elegido = true; c.manual = null;
+        pintarRevisionTicket();
+      });
+    });
+    $('#tk-tienda').addEventListener('change', function (e) { r.tienda = e.target.value === '' ? null : +e.target.value; });
+    $('#tk-cancelar').addEventListener('click', function () { ticketActual = null; pintarPreciosMovil(); });
+    $('#tk-guardar').addEventListener('click', function () {
+      if (r.tienda === null) { $('#tk-tienda').focus(); aviso('<span>Elige de qué supermercado es el ticket</span>'); return; }
+      var fecha = r.fecha || Date.now(), n = 0;
+      r.cosas.forEach(function (c) {
+        if (!c.usar || !c.k || !POR_K[c.k]) return;
+        var v = c.manual != null ? c.manual : precioParaProducto(c, c.k);
+        if (!(v > 0)) return;
+        Precios.poner(c.k, r.tienda, v, fecha);
+        var a = Voz.aprender(c.texto, c.k, true);
+        if (a && Nube.guardarDoc) Nube.guardarDoc('alias', a.id, a.datos);
+        n++;
+      });
+      ticketActual = null;
+      pintarPreciosMovil();
+      refrescar();
+      aviso('<span>' + n + (n === 1 ? ' precio guardado' : ' precios guardados') + ' de ' + esc(TIENDAS[r.tienda].nombre) + '</span>');
+    });
+  }
+
   /* ---------- Vista de móvil: la lista como bloc de notas ---------- */
   var MQ_MOVIL = window.matchMedia('(max-width: 700px)');
   function esMovil() { return window.matchMedia('(max-width: 700px)').matches; }
   function nombreItem(i) { return i.k ? POR_K[i.k].n : i.libre; }
   function detalleItem(i) {
-    if (!i.k) return '';
+    if (!i.k) return i.ok ? '' : 'Por revisar';
     var p = POR_K[i.k];
     var partes = [];
     if (i.q !== 1 || p.u !== 'ud') partes.push(cant(i.q) + ' ' + p.u);
@@ -1029,7 +1617,7 @@
     $('#mv-hechos').innerHTML = hechos.length
       ? '<div class="mv-sep"><span>Comprado</span><button class="ac-btn ac-btn--text" id="mv-limpiar">Borrar lo comprado</button></div><ul class="mv-lista">' + hechos.map(filaMovil).join('') + '</ul>'
       : '';
-    $$('#movil .mv-fila').forEach(function (li) {
+    $$('#mv-lista .mv-fila, #mv-hechos .mv-fila').forEach(function (li) {
       var it = porId(li.dataset.id);
       $('.mv-check', li).addEventListener('click', function () {
         var antes = it.hecho;
@@ -1049,6 +1637,30 @@
       refrescar();
       aviso('<span>Borrado lo comprado</span>', cambios);
     });
+    pintarPronto();
+    pintarRevisar();
+    pintarPreciosMovil();
+  }
+  function pintarPronto() {
+    var ks = ajustes.pronto ? Pronto.candidatos().slice(0, 6) : [];
+    var P = $('#mv-pronto');
+    P.innerHTML = ks.length
+      ? '<div class="mv-sep"><span>Puede que falte pronto</span></div><ul class="mv-lista">' + ks.map(function (k) {
+          return '<li class="mv-fila mv-pronto" data-k="' + esc(k) + '">' + burbuja(k, 'ac-bubble--sm') +
+            '<span class="mv-nombre">' + esc(POR_K[k].n) + '<small>' + esc(Pronto.textoCiclo(k)) + '</small></span>' +
+            '<button class="ac-btn ac-btn--text" data-a="queda">Aún queda</button>' +
+            '<button class="ac-btn ac-btn--tonal" data-a="apuntar">Apuntar</button></li>';
+        }).join('') + '</ul>'
+      : '';
+    $$('.mv-pronto', P).forEach(function (li) {
+      var k = li.dataset.k;
+      $('[data-a="queda"]', li).addEventListener('click', function () { Pronto.aplazar(k); pintarMovil(); });
+      $('[data-a="apuntar"]', li).addEventListener('click', function () {
+        var c = apuntar(k, 1, masBarata(POR_K[k].p));
+        refrescar();
+        aviso('<span>' + esc(POR_K[k].n) + ' a la lista</span>', [c]);
+      });
+    });
   }
   $('#mv-form').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -1063,6 +1675,16 @@
     confirmar(cosas);
   });
   $('#mv-mic').addEventListener('click', function () { abrirVoz(); });
+  function verPanel(id) {
+    $('#movil').setAttribute('data-mv', id);
+    $$('#mv-tabs button').forEach(function (b) {
+      if (b.dataset.mv === id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+    $$('#movil .mv-panel').forEach(function (p) { p.hidden = p.id !== 'mv-p-' + id; });
+    $('#movil').scrollTop = 0;
+    pintarMovil();
+  }
+  $$('#mv-tabs button').forEach(function (b) { b.addEventListener('click', function () { verPanel(b.dataset.mv); }); });
   function aplicarVista() {
     document.documentElement.setAttribute('data-vista', esMovil() ? 'movil' : 'tablet');
     if (esMovil()) { clearTimeout(tReposo); pintarMovil(); }

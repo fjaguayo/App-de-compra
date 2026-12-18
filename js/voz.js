@@ -21,16 +21,89 @@ var Voz = (function () {
     }).join(' ');
   }
 
+  /* Palabras aprendidas en casa: cuando alguien corrige en el móvil que «legia» es lejía,
+     se guarda aquí (y en la nube) y desde entonces se entiende a la primera. */
+  var CLAVE_ALIAS = 'apunta.alias';
+  var aprendidas = {};
+  try { aprendidas = JSON.parse(localStorage.getItem(CLAVE_ALIAS) || '{}') || {}; } catch (e) { aprendidas = {}; }
+
   var indice = null;
   function crearIndice() {
     indice = [];
+    var hay = {};
     PRODUCTOS.forEach(function (p) {
+      hay[p.k] = true;
       [p.n, p.k].concat(p.a || []).forEach(function (alias) {
         var s = sonido(alias);
         if (s) indice.push({ s: ' ' + s + ' ', k: p.k, largo: s.length });
       });
     });
+    Object.keys(aprendidas).forEach(function (s) {
+      var a = aprendidas[s];
+      if (a && a.k && hay[a.k] && !a.ticket) indice.push({ s: ' ' + s + ' ', k: a.k, largo: s.length + 0.5 });
+    });
     indice.sort(function (a, b) { return b.largo - a.largo; });
+  }
+
+  /* Guarda una palabra aprendida. Devuelve la clave con la que se guarda en la nube. */
+  function aprender(texto, k, ticket) {
+    var s = sonido(texto);
+    if (!s || !k) return null;
+    aprendidas[s] = ticket ? { k: k, texto: texto, ticket: true } : { k: k, texto: texto };
+    try { localStorage.setItem(CLAVE_ALIAS, JSON.stringify(aprendidas)); } catch (e) {}
+    indice = null;
+    return { id: s.replace(/ /g, '_').slice(0, 80), datos: aprendidas[s] };
+  }
+  /* Lo aprendido en otros aparatos */
+  function mezclarAlias(lista) {
+    (lista || []).forEach(function (a) { if (a && a.texto && a.k) aprendidas[sonido(a.texto)] = a; });
+    try { localStorage.setItem(CLAVE_ALIAS, JSON.stringify(aprendidas)); } catch (e) {}
+    indice = null;
+  }
+  /* Palabra del ticket ya aprendida ("LECHE SEMI HCDO" -> leche) */
+  function deTicket(texto) {
+    var a = aprendidas[sonido(texto)];
+    return a && a.k ? a.k : null;
+  }
+
+  /* Distancia de edición, para proponer el producto más parecido a algo que no se entendió */
+  function distancia(a, b) {
+    if (a === b) return 0;
+    var v = [], i, j;
+    for (j = 0; j <= b.length; j++) v[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var prev = v[0]; v[0] = i;
+      for (j = 1; j <= b.length; j++) {
+        var t = v[j];
+        v[j] = Math.min(v[j] + 1, v[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = t;
+      }
+    }
+    return v[b.length];
+  }
+  /* Los n productos que más se parecen a un texto (por cómo suena) */
+  function parecidos(texto, n) {
+    if (!indice) crearIndice();
+    var s = sonido(texto);
+    if (!s) return [];
+    var palabras = s.split(' ');
+    var mejor = {};
+    indice.forEach(function (e) {
+      var x = e.s.trim();
+      var d = distancia(s, x) / Math.max(s.length, x.length);
+      palabras.forEach(function (w) {
+        if (w.length < 3) return;
+        x.split(' ').forEach(function (y) {
+          if (y.length < 3) return;
+          var dw = distancia(w, y) / Math.max(w.length, y.length);
+          if (y.indexOf(w) === 0 || w.indexOf(y) === 0) dw = Math.min(dw, 0.15);
+          d = Math.min(d, dw + 0.05);
+        });
+      });
+      if (mejor[e.k] == null || d < mejor[e.k]) mejor[e.k] = d;
+    });
+    return Object.keys(mejor).filter(function (k) { return mejor[k] < 0.42; })
+      .sort(function (a, b) { return mejor[a] - mejor[b]; }).slice(0, n || 4);
   }
 
   var NUM_S = null;
@@ -160,6 +233,7 @@ var Voz = (function () {
 
   /* Hablar con la voz del sistema */
   function hablar(texto) {
+    try { if (window.ApuntaNativo && ApuntaNativo.hablar && ApuntaNativo.hablar(texto)) return true; } catch (e) {}
     if (!('speechSynthesis' in window)) return false;
     try {
       speechSynthesis.cancel();
@@ -175,9 +249,31 @@ var Voz = (function () {
 
   /* Reconocedor del navegador, si lo hay */
   var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  function disponible() { return !!Rec; }
+  /* Dentro de la app de la tablet (modo quiosco) la voz la reconoce Android */
+  function nativo() {
+    try { return !!(window.ApuntaNativo && ApuntaNativo.vozDisponible && ApuntaNativo.vozDisponible()); } catch (e) { return false; }
+  }
+  function disponible() { return nativo() || !!Rec; }
+  var escuchas = {}, nEscucha = 0;
+  window.ApuntaNativoVoz = function (id, tipo, texto) {
+    var o = escuchas[id];
+    if (!o) return;
+    if (tipo === 'parcial') { o.onParcial && o.onParcial(texto); return; }
+    delete escuchas[id];
+    if (tipo === 'error') { o.onError && o.onError(texto); o.onFin && o.onFin(''); return; }
+    o.onParcial && o.onParcial(texto);
+    o.onFin && o.onFin((texto || '').trim());
+  };
+  function escucharNativo(opts) {
+    var id = 'v' + (++nEscucha);
+    escuchas[id] = opts;
+    try { ApuntaNativo.escuchar(id); } catch (e) { delete escuchas[id]; opts.onError && opts.onError('no-arranca'); return null; }
+    function cortar() { try { ApuntaNativo.parar(); } catch (e) {} if (escuchas[id]) window.ApuntaNativoVoz(id, 'error', 'aborted'); }
+    return { abort: cortar, stop: cortar };
+  }
 
   function escuchar(opts) {
+    if (nativo()) return escucharNativo(opts);
     if (!Rec) { opts.onError && opts.onError('no-disponible'); return null; }
     var r = new Rec();
     r.lang = 'es-ES';
@@ -201,5 +297,5 @@ var Voz = (function () {
 
   function reindexar() { indice = null; }
 
-  return { reindexar: reindexar, entender: entender, ordenes: ordenes, hablar: hablar, escuchar: escuchar, disponible: disponible, sonido: sonido };
+  return { reindexar: reindexar, aprender: aprender, mezclarAlias: mezclarAlias, deTicket: deTicket, parecidos: parecidos, entender: entender, ordenes: ordenes, hablar: hablar, escuchar: escuchar, disponible: disponible, sonido: sonido };
 })();

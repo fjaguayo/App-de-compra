@@ -15,7 +15,7 @@ var Nube = (function () {
     appId: '1:846325093999:web:2010eea1da2263d4241f9a'
   };
   var CLAVE_HOGAR = 'apunta.hogar';
-  var CAMPOS = ['k', 'libre', 'q', 's', 'hecho', 't'];
+  var CAMPOS = ['k', 'libre', 'q', 's', 'hecho', 't', 'ok'];
 
   var db = null, uid = null, hogar = null, cb = {};
   var remoto = {}, listo = false, recienCreado = false, quitarEscucha = null, quitarCodigos = null, hogarAnterior;
@@ -118,6 +118,9 @@ var Nube = (function () {
       if (cb.alCambiar) cb.alCambiar(lista);
       escucharCodigos();
       escucharProductos();
+      escucharCol('alias', cb.alAlias);
+      escucharCol('historial', cb.alHistorial);
+      escucharCol('precios', cb.alPrecios);
     }, function (e) {
       if (hogarAnterior !== undefined && e && e.code === 'permission-denied') {
         /* El código del QR no valía (caducado o ya usado): vuelve a la casa de antes */
@@ -153,8 +156,24 @@ var Nube = (function () {
   function guardarProducto(prod) {
     if (!listo || !db || !/^[a-z0-9]{2,40}$/.test(prod.k)) return;
     var o = {};
-    ['n', 'c', 'u', 'p', 'foto', 'codigo', 'a'].forEach(function (c) { if (prod[c] != null) o[c] = prod[c]; });
+    ['n', 'c', 'u', 'p', 'foto', 'codigo', 'a', 'ok'].forEach(function (c) { if (prod[c] != null) o[c] = prod[c]; });
     FB.setDoc(FB.doc(db, 'hogares', hogar, 'productos', prod.k), o).catch(function () {});
+  }
+  /* Otras colecciones pequeñas de la casa: alias (palabras aprendidas), historial (cuándo se
+     apunta cada producto, para avisar de lo que se acaba) y precios (de los tickets) */
+  var otras = {};
+  function escucharCol(nombre, fn) {
+    if (otras[nombre] || !fn) return;
+    otras[nombre] = FB.onSnapshot(FB.collection(db, 'hogares', hogar, nombre), function (snap) {
+      var l = [];
+      snap.forEach(function (d) { var x = d.data(); x.id = d.id; l.push(x); });
+      fn(l);
+    }, function () { otras[nombre] = null; });
+  }
+  function guardarDoc(col, id, datos, mezclar) {
+    if (!listo || !db || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) return Promise.resolve(false);
+    return FB.setDoc(FB.doc(db, 'hogares', hogar, col, id), datos, mezclar ? { merge: true } : undefined)
+      .then(function () { return true; }).catch(function () { return false; });
   }
   function guardarCodigo(codigo, datos) {
     if (!listo || !db || !/^\d{6,14}$/.test(codigo)) return;
@@ -200,6 +219,7 @@ var Nube = (function () {
     cambio: cambio,
     guardarCodigo: guardarCodigo,
     guardarProducto: guardarProducto,
+    guardarDoc: guardarDoc,
     invitar: invitar,
     qrSvg: qrSvg,
     estado: function () { return estado; },
