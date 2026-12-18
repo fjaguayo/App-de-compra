@@ -370,3 +370,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .mv-prod { display: flex; gap: 12px; align-items: center; }
 .mv-prod .ac-bubble { width: 72px; height: 72px; flex: none; }
 .mv-prod__campos { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* ---------- Lo que se acaba ---------- */
+.mv-pronto .ac-bubble { width: 44px; height: 44px; flex: none; }
+.mv-pronto .ac-btn { min-height: 40px; font-size: 14px; padding: 0 10px; }
+.queda { align-items: center; text-align: center; }
+.queda__dibujo { width: 160px !important; height: 160px !important; margin: 8px auto 0; }
+.queda__t { margin: 12px 0 4px; font: 800 40px/48px var(--font-sans); color: var(--ink); }
+.queda__pie { display: flex; gap: 16px; justify-content: center; margin-top: 20px; }
+.queda__pie .ac-btn { min-width: 220px; min-height: 72px; font-size: 22px; }

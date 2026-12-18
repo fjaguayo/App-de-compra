@@ -91,7 +91,7 @@
 
   /* ---------- Estado ---------- */
   var estado, ultimos = null;
-  var ajustes = { noche: false, quieto: false, reposo: true };
+  var ajustes = { noche: false, quieto: false, reposo: true, pronto: true };
   function estadoInicial() {
     return {
       lista: [],
@@ -127,11 +127,87 @@
   /* Pide al navegador que no borre estos datos aunque falte espacio */
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
 
+  /* ---------- Lo que se acaba ----------
+     Cada vez que un producto se apunta (porque se ha acabado) se guarda la fecha en
+     hogares/{id}/historial/{producto}. Con 3 ciclos o más se calcula cada cuánto suele
+     hacer falta (media ponderada: pesan más los últimos) y se avisa cuando toca:
+     en el móvil, «Puede que falte pronto»; en la tablet, como mucho una pregunta al día.
+     Nunca se apunta nada solo. */
+  var DIA = 86400000;
+  var Pronto = (function () {
+    var CLAVE = 'apunta.historial';
+    var hist = {};
+    try { hist = JSON.parse(localStorage.getItem(CLAVE) || '{}') || {}; } catch (e) { hist = {}; }
+    function guardarLocal() { try { localStorage.setItem(CLAVE, JSON.stringify(hist)); } catch (e) {} }
+    function apuntado(k, cuando) {
+      var ahora = cuando || Date.now();
+      var h = hist[k] || (hist[k] = { f: [] });
+      var ult = h.f.length ? h.f[h.f.length - 1] : 0;
+      if (ahora - ult < 2 * DIA) return;   /* apuntado y quitado varias veces el mismo día: cuenta una */
+      h.f = h.f.concat([ahora]).slice(-12);
+      delete h.pos;
+      guardarLocal();
+      if (Nube.guardarDoc) Nube.guardarDoc('historial', k, { f: h.f, pos: 0 }, true);
+    }
+    function mezclar(lista) {
+      (lista || []).forEach(function (x) {
+        if (!x.id || !Array.isArray(x.f)) return;
+        var mio = hist[x.id] || { f: [] };
+        var todas = mio.f.concat(x.f).filter(function (v) { return typeof v === 'number'; }).sort(function (a, b) { return a - b; });
+        var f = [];
+        todas.forEach(function (v) { if (!f.length || v - f[f.length - 1] >= 2 * DIA) f.push(v); });
+        hist[x.id] = { f: f.slice(-12), pos: Math.max(mio.pos || 0, x.pos || 0) || undefined };
+      });
+      guardarLocal();
+    }
+    /* Cada cuánto hace falta, o null si aún no hay datos suficientes */
+    function ciclo(k) {
+      var h = hist[k];
+      if (!h || h.f.length < 4) return null;
+      var d = [], peso = 0, suma = 0;
+      for (var i = 1; i < h.f.length; i++) d.push(h.f[i] - h.f[i - 1]);
+      d.forEach(function (x, n) { var w = n + 1; suma += x * w; peso += w; });
+      var media = suma / peso;
+      return { media: media, proximo: h.f[h.f.length - 1] + media };
+    }
+    /* Productos que probablemente falten ya o muy pronto, y que no están en la lista */
+    function candidatos() {
+      var ahora = Date.now();
+      return Object.keys(hist).filter(function (k) {
+        if (!POR_K[k]) return false;
+        var it = enLista(k);
+        if (it && !it.hecho) return false;
+        if (hist[k].pos && hist[k].pos > ahora) return false;
+        var c = ciclo(k);
+        if (!c) return false;
+        return ahora >= c.proximo - Math.min(2 * DIA, c.media * 0.15) && ahora < c.proximo + 3 * c.media;
+      }).sort(function (a, b) { return ciclo(a).proximo - ciclo(b).proximo; });
+    }
+    /* «Aún queda»: no vuelve a preguntar hasta dentro de un tercio del ciclo (mínimo un día) */
+    function aplazar(k) {
+      var c = ciclo(k);
+      var h = hist[k] || (hist[k] = { f: [] });
+      h.pos = Date.now() + Math.max(DIA, c ? c.media / 3 : DIA);
+      guardarLocal();
+      if (Nube.guardarDoc) Nube.guardarDoc('historial', k, { pos: h.pos }, true);
+    }
+    function textoCiclo(k) {
+      var c = ciclo(k);
+      if (!c) return '';
+      var dias = Math.round(c.media / DIA);
+      return dias <= 1 ? 'Suele hacer falta cada día' : dias < 14 ? 'Suele hacer falta cada ' + dias + ' días'
+        : 'Suele hacer falta cada ' + Math.round(dias / 7) + ' semanas';
+    }
+    return { apuntado: apuntado, mezclar: mezclar, ciclo: ciclo, candidatos: candidatos, aplazar: aplazar, textoCiclo: textoCiclo, hist: function () { return hist; } };
+  })();
+  window.Pronto = Pronto;
+
   function enLista(k) { return estado.lista.filter(function (i) { return i.k === k; })[0]; }
   function pendientes() { return estado.lista.filter(function (i) { return !i.hecho; }); }
 
   function apuntar(k, q, s) {
     var ya = enLista(k);
+    if (!ya || ya.hecho) Pronto.apuntado(k);
     if (ya) { ya.q += q; ya.s = s; ya.hecho = false; return { item: ya, nuevo: false, q: q }; }
     var it = { id: nuevoId(), k: k, q: q, s: s, hecho: false, t: Date.now() };
     estado.lista.push(it);
@@ -925,6 +1001,7 @@
   });
   interruptor('#sw-quieto', 'quieto', function (v) { document.documentElement.classList.toggle('quieto', v); });
   interruptor('#sw-reposo', 'reposo', function (v) { reposoActivo = v; vigilar(); });
+  interruptor('#sw-pronto', 'pronto', function () { pintarMovil(); });
   $('#btn-guia').addEventListener('click', abrirGuia);
   $('#btn-completa').addEventListener('click', function () {
     var d = document.documentElement;
@@ -990,6 +1067,7 @@
     alCodigos: function (m) { Codigos.mezclar(m); },
     alProductos: function (lista) { Catalogo.mezclar(lista); },
     alAlias: function (lista) { Voz.mezclarAlias(lista); },
+    alHistorial: function (lista) { Pronto.mezclar(lista); pintarMovil(); },
     alUnirse: function () {
       estado.lista = [];
       ultimos = null;
@@ -1001,6 +1079,43 @@
       refrescar();
     }
   });
+
+  /* ---------- Tablet: «¿Queda leche?» (como mucho una vez al día) ---------- */
+  function hoyTexto() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+  function tocaPreguntar() {
+    if (!ajustes.pronto || esMovil() || estado.pagina !== 'comprar') return null;
+    if ($('#capa').firstChild || !$('#reposo').hidden) return null;
+    var h = new Date().getHours();
+    if (h < 9 || h >= 21) return null;
+    if (localStorage.getItem('apunta.pregunta') === hoyTexto()) return null;
+    return Pronto.candidatos()[0] || null;
+  }
+  function preguntarSiQueda(k) {
+    var p = POR_K[k];
+    localStorage.setItem('apunta.pregunta', hoyTexto());
+    $('#capa').innerHTML =
+      '<div class="ac-scrim ac-scrim--center"><div class="voz queda" role="dialog" aria-modal="true" aria-label="¿Queda ' + esc(p.n) + '?">' +
+      '<button class="ac-modal__close voz__cerrar" aria-label="Cerrar">' + IC.x + '</button>' +
+      burbuja(k, 'ac-bubble--lg queda__dibujo') +
+      '<h2 class="queda__t">¿Queda ' + esc(p.n.toLowerCase()) + '?</h2>' +
+      '<p class="voz__texto">' + esc(Pronto.textoCiclo(k)) + ' y ya toca.</p>' +
+      '<div class="queda__pie"><button class="ac-btn ac-btn--tonal ac-btn--lg" data-a="queda">Sí, queda</button>' +
+      '<button class="ac-btn ac-btn--primary ac-btn--lg" data-a="apuntar">No, apúntalo</button></div></div></div>';
+    var capa = $('#capa .ac-scrim');
+    function cerrar() { cerrarCapa(); }
+    $('.voz__cerrar', capa).addEventListener('click', cerrar);
+    capa.addEventListener('click', function (e) { if (e.target === capa) cerrar(); });
+    $('[data-a="queda"]', capa).addEventListener('click', function () { Pronto.aplazar(k); cerrar(); });
+    $('[data-a="apuntar"]', capa).addEventListener('click', function () {
+      var c = apuntar(k, 1, masBarata(p.p));
+      refrescar();
+      cerrarCapa(function () { aviso('<span>' + esc(p.n) + ' a la lista</span>', [c]); });
+    });
+  }
+  function mirarSiPreguntar() { var k = tocaPreguntar(); if (k) preguntarSiQueda(k); }
+  setTimeout(mirarSiPreguntar, 20000);
+  setInterval(mirarSiPreguntar, 20 * 60000);
+  window.preguntarSiQueda = mirarSiPreguntar;
 
   /* ---------- Bandeja del móvil: lo que hay que revisar ----------
      - Lo que se apuntó tal cual porque no se entendió («Legia», «Lo de la tos»...).
@@ -1168,7 +1283,7 @@
     $('#mv-hechos').innerHTML = hechos.length
       ? '<div class="mv-sep"><span>Comprado</span><button class="ac-btn ac-btn--text" id="mv-limpiar">Borrar lo comprado</button></div><ul class="mv-lista">' + hechos.map(filaMovil).join('') + '</ul>'
       : '';
-    $$('#movil .mv-fila').forEach(function (li) {
+    $$('#mv-lista .mv-fila, #mv-hechos .mv-fila').forEach(function (li) {
       var it = porId(li.dataset.id);
       $('.mv-check', li).addEventListener('click', function () {
         var antes = it.hecho;
@@ -1188,7 +1303,29 @@
       refrescar();
       aviso('<span>Borrado lo comprado</span>', cambios);
     });
+    pintarPronto();
     pintarRevisar();
+  }
+  function pintarPronto() {
+    var ks = ajustes.pronto ? Pronto.candidatos().slice(0, 6) : [];
+    var P = $('#mv-pronto');
+    P.innerHTML = ks.length
+      ? '<div class="mv-sep"><span>Puede que falte pronto</span></div><ul class="mv-lista">' + ks.map(function (k) {
+          return '<li class="mv-fila mv-pronto" data-k="' + esc(k) + '">' + burbuja(k, 'ac-bubble--sm') +
+            '<span class="mv-nombre">' + esc(POR_K[k].n) + '<small>' + esc(Pronto.textoCiclo(k)) + '</small></span>' +
+            '<button class="ac-btn ac-btn--text" data-a="queda">Aún queda</button>' +
+            '<button class="ac-btn ac-btn--tonal" data-a="apuntar">Apuntar</button></li>';
+        }).join('') + '</ul>'
+      : '';
+    $$('.mv-pronto', P).forEach(function (li) {
+      var k = li.dataset.k;
+      $('[data-a="queda"]', li).addEventListener('click', function () { Pronto.aplazar(k); pintarMovil(); });
+      $('[data-a="apuntar"]', li).addEventListener('click', function () {
+        var c = apuntar(k, 1, masBarata(POR_K[k].p));
+        refrescar();
+        aviso('<span>' + esc(POR_K[k].n) + ' a la lista</span>', [c]);
+      });
+    });
   }
   $('#mv-form').addEventListener('submit', function (e) {
     e.preventDefault();
